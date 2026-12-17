@@ -7,8 +7,8 @@ The app runs this script and reads progress lines from stderr:
     AERO_PROGRESS\\t<fraction 0-1>\\t<message>
 
 stdout of `license` is the Android SDK license text. stdout of `status` is
-JSON. The Android SDK archives are not stored in the app; they are downloaded
-on the Mac that runs it.
+JSON. The installer reads the Android SDK archives from a local cache. Online
+setup downloads them into that cache first.
 
 Copyright 2026 daniel.ye — Apache-2.0
 """
@@ -246,6 +246,34 @@ def cmd_license(cache, selected, opener=None):
     sys.stdout.flush()
 
 
+def verify_cache(cache, lock):
+    setup = setup_module()
+    archives = setup.selected_archives(lock)
+    problems = []
+    for _, name in CATALOGS:
+        catalog = cache / 'sdk-macos' / name
+        if not catalog.is_file():
+            problems.append(f'Missing offline SDK catalog: {name}')
+    for index, entry in enumerate(archives):
+        archive = cache / entry['relative_path']
+        emit(index / len(archives), f'Checking {archive.name}')
+        if not archive.is_file():
+            problems.append(f'Missing runtime archive for this Mac: {archive.name}')
+        elif sha256(archive) != entry['sha256']:
+            problems.append(f'Checksum mismatch: {archive.name}')
+    if problems:
+        problems.append('Run the download command again on an online Mac with the same processor, then copy the repaired folder.')
+        raise RuntimeError('\n'.join(problems))
+
+    try:
+        license_text = read_license(cache)
+        setup.package_records(cache, {**lock, 'archives': archives})
+    except Exception as exc:
+        raise RuntimeError(f'Refresh the SDK catalogs using the download command. {exc}') from exc
+    emit(1, 'Offline runtime verified')
+    return license_text
+
+
 def cmd_install(cache, root, lock_file):
     emit(0.90, 'Installing Android components')
     script = scripts_dir() / 'setup-offline-mac.py'
@@ -276,11 +304,13 @@ def cmd_install(cache, root, lock_file):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description='Download and install the pinned Android runtime.')
-    parser.add_argument('command', choices=('status', 'license', 'download', 'install'))
+    parser.add_argument('command', choices=('status', 'license', 'download', 'verify', 'install'))
     parser.add_argument('--root', type=Path)
     parser.add_argument('--cache', type=Path)
     parser.add_argument('--mirror', choices=('auto', 'cn', 'global'),
                         default=os.environ.get('AEROANDROID_MIRROR', 'auto'))
+    parser.add_argument('--offline', action='store_true',
+                        help='Read the license and install from a local --cache without downloading.')
     parser.add_argument('--accept-sdk-license', action='store_true')
     args = parser.parse_args(argv)
     try:
@@ -293,8 +323,23 @@ def main(argv=None):
         cache = resolve_cache(args.cache, root)
         lock_file = lock_path()
         lock = json.loads(lock_file.read_text())
+        if args.offline and (args.cache is None or args.command not in ('license', 'verify', 'install')):
+            raise RuntimeError('Use --offline with license, verify or install and specify a local --cache folder')
+        if args.command == 'verify':
+            verify_cache(cache, lock)
+            print(f'Offline runtime verified: {cache}')
+            return 0
         if args.command == 'status':
             cmd_status(root, lock)
+            return 0
+        if args.command == 'install' and not args.accept_sdk_license:
+            raise RuntimeError('Accept the Android SDK license before installing')
+        if args.offline:
+            if args.command == 'license':
+                print(verify_cache(cache, lock), flush=True)
+            else:
+                ensure_space(root)
+                cmd_install(cache, root, lock_file)
             return 0
         selected = mirror.choose_mirror(args.mirror)
         if args.command == 'license':
@@ -305,8 +350,6 @@ def main(argv=None):
             download_runtime(lock, cache, selected)
             emit(0.90, 'Downloads finished')
         else:
-            if not args.accept_sdk_license:
-                raise RuntimeError('Accept the Android SDK license before installing')
             emit_mirror(selected)
             ensure_space(root)
             cmd_install(cache, root, lock_file)

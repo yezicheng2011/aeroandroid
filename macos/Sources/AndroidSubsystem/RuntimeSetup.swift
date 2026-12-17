@@ -73,6 +73,7 @@ final class RuntimeSetupModel: ObservableObject {
     @Published var scriptReady: Bool
     @Published var pythonMissing: Bool
     private var confirmed = false
+    private var offlineCache: URL?
 
     init() {
         scriptReady = FileManager.default.fileExists(atPath: Self.scriptURL().path)
@@ -105,16 +106,29 @@ final class RuntimeSetupModel: ObservableObject {
         }
     }
 
-    func startLicense() {
+    func chooseOfflineCache() {
+        let panel = NSOpenPanel()
+        panel.message = L10n.t("setup.cache_prompt")
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        startLicense(from: url)
+    }
+
+    func startLicense(from cache: URL? = nil) {
         guard !busy, scriptReady, !pythonMissing else { return }
         busy = true
         error = nil
+        licenseText = ""
+        offlineCache = cache
+        mirrorLabel = cache.map { L10n.t("setup.source_local", $0.lastPathComponent) } ?? ""
         phase = .working
         fraction = nil
-        message = L10n.t("setup.checking")
+        message = L10n.t(cache == nil ? "setup.checking" : "setup.checking_cache")
+        let source = cache.map { ["--offline", "--cache", $0.path] } ?? ["--mirror", "auto"]
         Task {
             do {
-                let text = try await self.launch(["license", "--mirror", "auto"])
+                let text = try await self.launch(["license"] + source)
                 self.licenseText = text.trimmingCharacters(in: .whitespacesAndNewlines)
                 if self.licenseText.isEmpty {
                     throw BridgeFailure(message: L10n.t("setup.license_empty"))
@@ -136,12 +150,13 @@ final class RuntimeSetupModel: ObservableObject {
         error = nil
         phase = .working
         fraction = 0
-        message = L10n.t("setup.working")
-        let mirror = mirrorCode
+        let cache = offlineCache
+        message = L10n.t(cache == nil ? "setup.working" : "setup.install_local")
+        let source = cache.map { ["--offline", "--cache", $0.path] } ?? ["--mirror", mirrorCode]
         Task {
             do {
-                _ = try await self.launch(["download", "--mirror", mirror])
-                _ = try await self.launch(["install", "--mirror", mirror, "--accept-sdk-license"])
+                if cache == nil { _ = try await self.launch(["download"] + source) }
+                _ = try await self.launch(["install", "--accept-sdk-license"] + source)
                 self.fraction = 1
                 self.needed = false
             } catch {
@@ -153,8 +168,10 @@ final class RuntimeSetupModel: ObservableObject {
     }
 
     func retry() {
-        if licenseText.isEmpty { startLicense() } else { acceptAndInstall() }
+        if licenseText.isEmpty { startLicense(from: offlineCache) } else { acceptAndInstall() }
     }
+
+    var usesOfflineCache: Bool { offlineCache != nil }
 
     func apply(_ line: String) {
         if line.hasPrefix("AERO_MIRROR\t") {
@@ -180,8 +197,11 @@ final class RuntimeSetupModel: ObservableObject {
     private func launch(_ args: [String]) async throws -> String {
         let events = SetupEvents()
         lastEvents = events
-        events.onProgress = { [weak self] line in
-            DispatchQueue.main.async { self?.apply(line) }
+        events.onProgress = { [weak self, weak events] line in
+            DispatchQueue.main.async {
+                guard let self, self.phase == .working, self.lastEvents === events else { return }
+                self.apply(line)
+            }
         }
         guard let python = Self.pythonPath() else {
             pythonMissing = true
@@ -257,88 +277,142 @@ final class RuntimeSetupModel: ObservableObject {
 
 struct RuntimeSetupView: View {
     @EnvironmentObject var setup: RuntimeSetupModel
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            HStack(alignment: .center, spacing: 14) {
-                LogoView().frame(width: 48, height: 48)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(L10n.t("setup.title")).font(.title2.bold())
-                    Text(L10n.t("setup.body")).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        VStack(spacing: 0) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 22) {
+                    VStack(spacing: 12) {
+                        LogoView().frame(width: 72, height: 72).accessibilityHidden(true)
+                        Text(L10n.t("setup.title")).font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
+                        Text(L10n.t("setup.body"))
+                            .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
+                    }
+                    .frame(maxWidth: .infinity)
+
+                    if setup.phase == .intro || setup.phase == .failed {
+                        GroupBox {
+                            VStack(alignment: .leading, spacing: 8) {
+                                Text(L10n.t("setup.requirements"))
+                                Text(L10n.t("setup.auto_mirror"))
+                            }
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(6)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        } label: {
+                            Label(L10n.t("setup.requirements_title"), systemImage: "info.circle")
+                        }
+                    }
+                    if setup.phase == .license { license }
+                    if setup.phase == .working { progress }
+                    if !setup.mirrorLabel.isEmpty {
+                        Label(setup.mirrorLabel, systemImage: setup.usesOfflineCache ? "externaldrive" : "network")
+                            .font(.callout).foregroundStyle(.secondary)
+                    }
+                    if let error = setup.error {
+                        Label(error, systemImage: "exclamationmark.triangle")
+                            .font(.callout)
+                            .foregroundStyle(.red)
+                            .textSelection(.enabled)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
+                .padding(28)
+                .frame(maxWidth: 640)
+                .frame(maxWidth: .infinity)
             }
-            Text(L10n.t("setup.requirements")).font(.callout).foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-            Text(L10n.t("setup.auto_mirror")).font(.callout).foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-            if !setup.mirrorLabel.isEmpty {
-                Text(setup.mirrorLabel).font(.callout)
+
+            if setup.phase != .working || !setup.scriptReady || setup.pythonMissing {
+                Divider()
+                HStack(spacing: 14) {
+                    if !setup.scriptReady {
+                        Text(L10n.t("setup.missing_script")).font(.callout).foregroundStyle(.secondary)
+                    } else if setup.pythonMissing {
+                        Text(L10n.t("setup.missing_python")).font(.callout).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    controls
+                }
+                .padding(.horizontal, 28)
+                .padding(.vertical, 14)
+                .frame(maxWidth: 640)
+                .frame(maxWidth: .infinity)
+                .background(.bar)
             }
-            if setup.phase == .license {
-                Text(L10n.t("setup.license_title")).font(.headline)
+        }
+        .background(Color(nsColor: .windowBackgroundColor))
+        .frame(minWidth: 620, minHeight: 500)
+    }
+
+    private var license: some View {
+        GroupBox {
+            VStack(alignment: .leading, spacing: 10) {
                 Text(L10n.t("setup.license_body")).font(.callout).foregroundStyle(.secondary)
                 ScrollView {
                     Text(setup.licenseText)
-                        .font(.caption)
+                        .font(.callout)
                         .textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(12)
                 }
-                .frame(minHeight: 160, maxHeight: 280)
-                .padding(8)
-                .background(Color(nsColor: .textBackgroundColor))
-                .clipShape(RoundedRectangle(cornerRadius: 8))
+                .frame(height: 220)
+                .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
             }
-            if setup.phase == .working || setup.phase == .failed || setup.fraction != nil {
-                progress
-            }
-            if let error = setup.error {
-                Text(error).font(.callout).foregroundStyle(.red).textSelection(.enabled)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            controls
-            Spacer(minLength: 0)
+            .padding(6)
+        } label: {
+            Label(L10n.t("setup.license_title"), systemImage: "doc.text")
         }
-        .padding(28)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .frame(minWidth: 720, minHeight: 520)
     }
 
     @ViewBuilder private var progress: some View {
         if let fraction = setup.fraction {
-            ProgressView(value: fraction, total: 1)
-                .progressViewStyle(.linear)
-            Text(L10n.t("setup.percent", Int((fraction * 100).rounded())))
-                .font(.headline).monospacedDigit()
-            Text(setup.message.isEmpty ? L10n.t("setup.working") : setup.message)
-                .font(.callout)
+            ProgressView(value: fraction, total: 1) {
+                Text(setup.message.isEmpty ? L10n.t("setup.working") : setup.message)
+                    .font(.callout)
+            } currentValueLabel: {
+                Text(L10n.t("setup.percent", Int((fraction * 100).rounded())))
+                    .font(.caption).monospacedDigit().foregroundStyle(.secondary)
+            }
+            .progressViewStyle(.linear)
         } else {
-            HStack(spacing: 8) {
-                ProgressView().controlSize(.small)
+            ProgressView {
                 Text(setup.message.isEmpty ? L10n.t("setup.checking") : setup.message).font(.callout)
             }
+            .controlSize(.small)
         }
     }
 
     @ViewBuilder private var controls: some View {
         if !setup.scriptReady {
-            Text(L10n.t("setup.missing_script")).font(.callout)
+            EmptyView()
         } else if setup.pythonMissing {
-            Text(L10n.t("setup.missing_python")).font(.callout)
             Button(L10n.t("setup.retry")) { setup.recheckTools() }
                 .buttonStyle(.borderedProminent)
                 .disabled(setup.busy)
         } else {
             switch setup.phase {
             case .intro:
+                Button(L10n.t("setup.choose_cache")) { setup.chooseOfflineCache() }
+                    .disabled(setup.busy)
                 Button(L10n.t("setup.start")) { setup.startLicense() }
                     .buttonStyle(.borderedProminent)
                     .disabled(setup.busy)
             case .license:
-                Button(L10n.t("setup.accept")) { setup.acceptAndInstall() }
+                Button(L10n.t(setup.usesOfflineCache ? "setup.accept_local" : "setup.accept")) { setup.acceptAndInstall() }
                     .buttonStyle(.borderedProminent)
                     .disabled(setup.busy)
             case .working:
                 EmptyView()
             case .failed:
+                Button(L10n.t("setup.choose_cache")) { setup.chooseOfflineCache() }
+                    .disabled(setup.busy)
+                if setup.usesOfflineCache {
+                    Button(L10n.t("setup.start")) { setup.startLicense() }
+                        .disabled(setup.busy)
+                }
                 Button(L10n.t("setup.retry")) { setup.retry() }
                     .buttonStyle(.borderedProminent)
                     .disabled(setup.busy)

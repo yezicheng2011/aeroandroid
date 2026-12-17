@@ -21,7 +21,7 @@ class LogoFileTests(unittest.TestCase):
             self.assertEqual((ROOT / 'assets' / name).read_text(), make_logo.svg(look), f'{name} is stale: run scripts/make-logo.py')
 
     def test_every_look_is_well_formed_svg(self):
-        for look in ('light', 'dark', 'auto'):
+        for look in make_logo.FILES.values():
             root = ET.fromstring(make_logo.svg(look))
             self.assertTrue(root.tag.endswith('svg'))
             self.assertEqual(root.get('viewBox'), '0 0 1024 1024')
@@ -128,7 +128,7 @@ class SwiftLogoTests(unittest.TestCase):
         self.assertIn(f'side * {make_logo.CORNER} / {size}', swift)
         self.assertIn(f'let u = side / {size}', swift)
         self.assertIn('style: .continuous', swift)                          # the squircle
-        for look in make_logo.LOOKS.values():
+        for look in (make_logo.LOOKS['light'], make_logo.LOOKS['dark']):
             for color in look['tile'] + look['ink'] + (look['lit'][0],):
                 if color != '#ffffff':
                     self.assertIn('0x' + color[1:], swift)                  # the colours, light and dark

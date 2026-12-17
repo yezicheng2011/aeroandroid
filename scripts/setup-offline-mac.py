@@ -287,6 +287,7 @@ def install(cache, root, lock, accept_licenses=False, build=True, graphics_only=
         if not archive.is_file(): raise RuntimeError(f'Missing runtime archive: {archive}')
         print('Checking:', archive.name, flush=True)
         if sha256(archive) != entry['sha256']: raise RuntimeError(f'Checksum mismatch: {archive.name}')
+    records = package_records(cache, selected_lock)
     metadata = ET.parse(cache / 'sdk-macos/repository2-3.xml').getroot()
     license_node = next(x for x in metadata.findall('license') if x.get('id') == 'android-sdk-license')
     license_text = license_node.text.strip()
@@ -329,11 +330,8 @@ def install(cache, root, lock, accept_licenses=False, build=True, graphics_only=
         link.unlink(missing_ok=True); link.symlink_to(scrcpy)
     # Repair the installation record even when the previous binary-install marker
     # matches. Existing users keep their SDK files, AVDs, applications and userdata.
-    licenses = register_sdk_packages(package_records(cache, selected_lock), destinations)
+    licenses = register_sdk_packages(records, destinations)
     accept_sdk_licenses(licenses, sdk, root, accept_licenses)
-    pending = marker.with_name(marker.name + '.pending')   # replace in one step, like config.json below
-    pending.write_text(json.dumps({'fingerprint': fingerprint}, indent=2))
-    pending.replace(marker)
     java_home = next((runtime / 'java').glob('*/Contents/Home'))
     config_path = root / 'config.json'
     config = json.loads(config_path.read_text()) if config_path.exists() else {}
@@ -350,6 +348,10 @@ def install(cache, root, lock, accept_licenses=False, build=True, graphics_only=
            'ANDROID_SUBSYSTEM_HOME': str(root), 'PYTHON': sys.executable,
            'PATH': str(runtime / 'python/bin') + ':' + str(runtime / 'bin') + ':' + str(java_home / 'bin') + ':' + os.environ.get('PATH', '')}
     subprocess.run([sys.executable, str(PROJECT / 'backend/subsystem.py'), 'create'], env=env, check=True)
+    # A failed AVD creation must leave first-run setup available on the next launch.
+    pending = marker.with_name(marker.name + '.pending')
+    pending.write_text(json.dumps({'fingerprint': fingerprint}, indent=2))
+    pending.replace(marker)
     # Full provisioning adds persistent Magisk root to this private runtime.
     if build:
         subprocess.run(['/bin/bash', str(PROJECT / 'scripts/build-mac.sh')], env=env, check=True)

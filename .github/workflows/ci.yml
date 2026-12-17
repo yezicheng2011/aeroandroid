@@ -38,13 +38,18 @@ jobs:
           xcodebuild -version
           swift --version
       - name: Swift build
-        run: swift build --package-path macos
-      - name: Java to Swift frame compatibility, including small desktop widgets
+        run: |
+          cargo test --manifest-path rust/Cargo.toml --locked
+          bash scripts/build-rust.sh
+          swift build --package-path macos -Xlinker "$PWD/work/libaero_graphics.a"
+      - name: Android to macOS frame compatibility, including small desktop widgets
         run: |
           mkdir -p work/wire-tests
           javac --release 8 -d work/wire-tests guest/src/dev/dan/androidsubsystem/SurfaceWire.java tests/GenerateSurfaceFrame.java
           java -cp work/wire-tests GenerateSurfaceFrame work/wire-tests/app.packet work/wire-tests/widget.packet
-          swiftc macos/Sources/AndroidSubsystem/GraphicsProtocol.swift macos/Sources/AndroidSubsystem/L10n.swift tests/GraphicsProtocolTests.swift -o work/wire-tests/check
+          graphics=macos/Sources/AeroGraphics
+          test -s work/libaero_graphics.a
+          swiftc -I "$graphics/include" macos/Sources/AndroidSubsystem/GraphicsProtocol.swift macos/Sources/AndroidSubsystem/L10n.swift tests/GraphicsProtocolTests.swift work/libaero_graphics.a -o work/wire-tests/check
           work/wire-tests/check work/wire-tests/app.packet work/wire-tests/widget.packet
   guest-apk:
     runs-on: ubuntu-latest

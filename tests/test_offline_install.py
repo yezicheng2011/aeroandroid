@@ -7,6 +7,7 @@ import unittest
 import zipfile
 import json
 import hashlib
+import subprocess
 import sys
 from unittest.mock import patch, Mock
 from xml.dom import minidom
@@ -77,7 +78,7 @@ class EditionTests(unittest.TestCase):
             self.assertIn('create', run.call_args.args[0])
             self.assertFalse((cache / 'provision').exists())
 
-    def test_runtime_only_install_primes_without_rebuilding_the_mac_app(self):
+    def test_runtime_only_install_waits_for_avd_and_primes_without_rebuilding(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory) / 'installation'; cache = Path(directory) / 'cache'
             metadata = cache / 'sdk-macos'; metadata.mkdir(parents=True)
@@ -87,6 +88,13 @@ class EditionTests(unittest.TestCase):
                 {'relative_path': 'runtime.bin', 'kind': 'python', 'sha256': hashlib.sha256(b'runtime').hexdigest()}]}
             java_home = root / 'runtime/java/jdk/Contents/Home'; java_home.mkdir(parents=True)
             (root / 'config.json').write_text(json.dumps({'android': 17, 'image_tag': 'default'}))
+            marker = root / 'installed-runtime.json'
+            with patch.object(installer, 'runtime_installed', return_value=True), \
+                 patch.object(installer, 'package_records', return_value=[]), \
+                 patch.object(installer.subprocess, 'run', side_effect=subprocess.CalledProcessError(1, 'create')):
+                with self.assertRaises(subprocess.CalledProcessError):
+                    installer.install(cache, root, lock, accept_licenses=True, build=False, prime_snapshot=True)
+            self.assertFalse(marker.exists())
             with patch.object(installer, 'runtime_installed', return_value=True), \
                  patch.object(installer, 'package_records', return_value=[]), \
                  patch.object(installer.subprocess, 'run', return_value=Mock(returncode=0)) as run:
@@ -95,6 +103,7 @@ class EditionTests(unittest.TestCase):
             self.assertTrue(any('create' in command for command in commands))
             self.assertTrue(any('prime' in command for command in commands))
             self.assertFalse(any('build-mac.sh' in command for command in commands))
+            self.assertTrue(marker.exists())
 
     def test_runtime_only_cli_skips_swift_and_asks_for_a_snapshot(self):
         with tempfile.TemporaryDirectory() as folder, \
