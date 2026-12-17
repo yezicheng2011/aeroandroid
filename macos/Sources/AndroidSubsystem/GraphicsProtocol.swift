@@ -1,4 +1,5 @@
 import Foundation
+import AeroGraphics
 
 struct GraphicsProtocolFailure: LocalizedError { let message: String; var errorDescription: String? { message } }
 
@@ -8,26 +9,24 @@ struct SurfaceFrame {
     let rowBytes: Int
     let timestamp: UInt64
     let pixels: Data
-    static let maximumPayload = 20 + 2560 * 2560 * 4
     static func decode(_ payload: Data) throws -> SurfaceFrame {
-        guard payload.count >= 20 else { throw GraphicsProtocolFailure(message: L10n.t("gfx.header_short")) }
-        let width = Int(payload.u32(at: 0)), height = Int(payload.u32(at: 4))
-        let stride = Int(payload.u32(at: 8))
-        guard (64...2560).contains(width), (64...2560).contains(height), stride == width * 4,
-              payload.count == 20 + stride * height else { throw GraphicsProtocolFailure(message: L10n.t("gfx.frame_size")) }
-        return SurfaceFrame(width: width, height: height, rowBytes: stride,
-                            timestamp: payload.u64(at: 12), pixels: payload.subdata(in: 20..<payload.count))
+        let headerSize = Int(AERO_FRAME_HEADER_SIZE)
+        guard payload.count >= headerSize else { throw GraphicsProtocolFailure(message: L10n.t("gfx.header_short")) }
+        var header = AeroFrameHeader()
+        let valid = payload.withUnsafeBytes { bytes in
+            aero_parse_frame(bytes.bindMemory(to: UInt8.self).baseAddress, bytes.count, &header)
+        }
+        guard valid else { throw GraphicsProtocolFailure(message: L10n.t("gfx.frame_size")) }
+        return SurfaceFrame(width: Int(header.width), height: Int(header.height), rowBytes: Int(header.row_bytes),
+                            timestamp: header.timestamp, pixels: Data(payload.dropFirst(headerSize)))
     }
 }
 
-extension Data {
-    func u32(at offset: Int) -> UInt32 {
-        let start = startIndex + offset
-        return self[start..<start+4].reduce(0) { ($0 << 8) | UInt32($1) }
+func decodeSurfacePacketHeader(_ data: Data) -> AeroPacketHeader? {
+    var header = AeroPacketHeader()
+    let valid = data.withUnsafeBytes { bytes in
+        aero_parse_packet_header(bytes.bindMemory(to: UInt8.self).baseAddress, bytes.count, &header)
     }
-    func u64(at offset: Int) -> UInt64 {
-        let start = startIndex + offset
-        return self[start..<start+8].reduce(0) { ($0 << 8) | UInt64($1) }
-    }
+    return valid ? header : nil
 }
 

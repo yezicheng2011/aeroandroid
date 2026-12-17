@@ -10,8 +10,9 @@ render() { sed -e "s|@VERSION@|$version|g" -e "s|@COPYRIGHT@|$copyright|g"; }
 archs=()
 if [[ "${AEROANDROID_UNIVERSAL:-0}" == 1 ]]; then archs=(--arch arm64 --arch x86_64); fi
 xcrun --find swift >/dev/null
+bash "$project_root/scripts/build-rust.sh"
 if [[ ! -f "$project_root/artifacts/MacBridge.apk" ]]; then "$project_root/scripts/build-guest.sh"; fi
-(cd "$project_root/macos" && swift build -c release -Xlinker -dead_strip ${archs[@]+"${archs[@]}"})
+(cd "$project_root/macos" && swift build -c release -Xlinker -dead_strip -Xlinker "$project_root/work/libaero_graphics.a" ${archs[@]+"${archs[@]}"})
 bin_path="$(cd "$project_root/macos" && swift build -c release ${archs[@]+"${archs[@]}"} --show-bin-path)"
 app="$project_root/dist/Android Subsystem.app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources/backend"

@@ -104,7 +104,7 @@ file picker, use the import and export controls in **Files**.
 
 ## Build and contribute
 
-On a Mac, run these commands from the repository root. The second command downloads dependencies,
+Install [Rust with Cargo](https://rustup.rs/) and the Xcode Command Line Tools on your Mac. Run these commands from the repository root. The second command downloads dependencies,
 builds the app and installs it in `~/Applications`.
 
 ```bash
@@ -119,11 +119,29 @@ Magisk boot override and preserves previously installed apps and data. [Build gu
 | Directory | What it does |
 | --- | --- |
 | `macos/Sources/AndroidSubsystem/` | SwiftUI manager, app launchers, desktop widgets and Metal rendering |
-| `macos/Sources/AeroGraphics/` | C++17 validation and decoding of Android frame headers |
+| `rust/` | Rust static library that checks packet lengths and decodes Android frame headers |
+| `macos/Sources/AeroGraphics/` | C interface linking the Rust library to Swift |
 | `guest/` | Java bridge for Android displays, input, clipboard, notifications and storage |
 | `backend/` | Python controller for the emulator, APK installation, launchers and shared folders |
 | `scripts/` | Builds, runtime version pins, verification and installation |
 | `assets/` | App icon and [Light](assets/logo-light.svg), [Dark](assets/logo-dark.svg), [Sunset](assets/logo-sunset.svg) and [Graphite](assets/logo-graphite.svg) logos |
+
+### Rust migration
+
+The graphics protocol is the first component ported to Rust. Swift still handles window management
+and Metal rendering, Python manages the emulator and installer, and Java runs inside Android.
+The packaged app links Rust statically, so end users only need the regular installation prerequisites.
+
+Run the Rust checks on Linux or macOS. For a standalone Swift build on macOS, build the archive first.
+
+```bash
+cargo test --locked --manifest-path rust/Cargo.toml
+bash scripts/build-rust.sh
+swift build --package-path macos -Xlinker "$PWD/work/libaero_graphics.a"
+```
+
+For universal releases, install both targets with `rustup target add aarch64-apple-darwin x86_64-apple-darwin`
+before running the universal build.
 
 Start with the [contribution guide](CONTRIBUTING.md). The [validation record](docs/VALIDATION.md)
 covers automated checks and the [Mac acceptance checklist](docs/ACCEPTANCE.md) covers hardware testing.

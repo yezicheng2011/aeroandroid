@@ -54,6 +54,7 @@ jobs:
           echo "ANDROID_SUBSYSTEM_SIGNING_DIR=$RUNNER_TEMP/ci-signing" >> "$GITHUB_ENV"
       - name: Build guest APK and Mac app
         run: |
+          rustup target add aarch64-apple-darwin x86_64-apple-darwin
           /bin/bash scripts/build-guest.sh
           AEROANDROID_UNIVERSAL=1 /bin/bash scripts/build-mac.sh
       - name: Check architecture (arm64 and x86_64)

@@ -20,13 +20,16 @@ This record distinguishes controlled tests, a real Android Guest, and real macOS
 
 ## Reproducing the protocol test
 
-In an environment with Java and Swift compilers:
+In an environment with Java, Rust and Swift compilers:
 
 ```bash
-javac -d work/protocol-java guest/src/dev/dan/androidsubsystem/SurfaceWire.java tests/GenerateSurfaceFrame.java
-java -cp work/protocol-java GenerateSurfaceFrame work/frame.bin
-swiftc macos/Sources/AndroidSubsystem/GraphicsProtocol.swift tests/GraphicsProtocolTests.swift -o work/graphics-protocol-tests
-work/graphics-protocol-tests work/frame.bin
+mkdir -p work/wire-tests
+javac --release 8 -d work/wire-tests guest/src/dev/dan/androidsubsystem/SurfaceWire.java tests/GenerateSurfaceFrame.java
+java -cp work/wire-tests GenerateSurfaceFrame work/wire-tests/app.packet work/wire-tests/widget.packet
+graphics=macos/Sources/AeroGraphics
+bash scripts/build-rust.sh
+swiftc -I "$graphics/include" macos/Sources/AndroidSubsystem/{GraphicsProtocol,L10n}.swift tests/GraphicsProtocolTests.swift work/libaero_graphics.a -o work/wire-tests/check
+work/wire-tests/check work/wire-tests/app.packet work/wire-tests/widget.packet
 ```
 
 ## Real Guest test

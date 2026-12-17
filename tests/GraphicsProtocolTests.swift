@@ -12,8 +12,13 @@ struct GraphicsProtocolTests {
     }
     static func main() throws {
         let packet = try Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[1]))
-        try require(packet[0] == 1, "Wrong packet type")
-        try require(Int(packet.u32(at: 1)) == packet.count - 5, "Wire length mismatch")
+        let header = decodeSurfacePacketHeader(packet.prefix(5))
+        try require(header?.type == 1, "Wrong packet type")
+        try require(header?.length == UInt32(packet.count - 5), "Wire length mismatch")
+        try require(decodeSurfacePacketHeader(Data([3, 0, 1, 0, 0]))?.length == 65536, "Maximum control packet rejected")
+        for invalid in [[1, 0, 0, 0], [1, 0, 0, 0, 0], [1, 255, 0, 0, 1], [3, 0, 1, 0, 1], [2, 0, 0, 0, 1]] {
+            try require(decodeSurfacePacketHeader(Data(invalid.map(UInt8.init))) == nil, "Invalid packet header accepted")
+        }
         let body = packet.subdata(in: 5..<packet.count)
         let frame = try SurfaceFrame.decode(body)
         try require(frame.width == 320 && frame.height == 480 && frame.rowBytes == 1280, "Dimensions mismatch")
@@ -28,13 +33,14 @@ struct GraphicsProtocolTests {
         var trailing = body; trailing.append(0); try reject(trailing)
         if CommandLine.arguments.count > 2 {
             let widgetPacket = try Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[2]))
-            try require(widgetPacket[0] == 1 && Int(widgetPacket.u32(at: 1)) == widgetPacket.count - 5, "Invalid widget envelope")
+            let widgetHeader = decodeSurfacePacketHeader(widgetPacket.prefix(5))
+            try require(widgetHeader?.type == 1 && widgetHeader?.length == UInt32(widgetPacket.count - 5), "Invalid widget envelope")
             let widget = try SurfaceFrame.decode(widgetPacket.subdata(in: 5..<widgetPacket.count))
             try require(widget.width == 64 && widget.height == 96 && widget.rowBytes == 256, "Small widget frame was rejected")
             var belowMinimum = Data(repeating: 0, count: 20 + 63 * 96 * 4)
             belowMinimum.replaceSubrange(0..<12, with: [0, 0, 0, 63, 0, 0, 0, 96, 0, 0, 0, 252])
             try reject(belowMinimum)
         }
-        print("PASS: Java → Swift frame interoperability and 7 malformed-frame checks")
+        print("PASS: Android frames decoded through the Rust protocol module, including invalid headers and frames")
     }
 }

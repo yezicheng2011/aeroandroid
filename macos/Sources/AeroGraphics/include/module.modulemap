@@ -1,0 +1,4 @@
+module AeroGraphics {
+    header "AeroGraphics.h"
+    export *
+}

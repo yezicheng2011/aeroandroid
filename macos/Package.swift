@@ -4,5 +4,8 @@ let package = Package(
     name: "AndroidSubsystem",
     platforms: [.macOS(.v14)],
     products: [.executable(name: "AndroidSubsystem", targets: ["AndroidSubsystem"])],
-    targets: [.executableTarget(name: "AndroidSubsystem")]
+    targets: [
+        .systemLibrary(name: "AeroGraphics", path: "Sources/AeroGraphics/include"),
+        .executableTarget(name: "AndroidSubsystem", dependencies: ["AeroGraphics"])
+    ]
 )

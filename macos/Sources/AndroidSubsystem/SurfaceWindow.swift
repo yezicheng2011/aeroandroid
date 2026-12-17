@@ -88,13 +88,11 @@ final class SurfaceConnection {
     private func readHeader() {
         readExact(5) { [weak self] header in
             guard let self else { return }
-            let type = header[header.startIndex], count = Int(header.u32(at: 1))
-            guard count > 0, count <= SurfaceFrame.maximumPayload,
-                  type == 1 || (type == 3 && count <= 65536) else { self.fail(L10n.t("gfx.bad_frame")); return }
-            self.readExact(count) { [weak self] payload in
+            guard let packet = decodeSurfacePacketHeader(header) else { self.fail(L10n.t("gfx.bad_frame")); return }
+            self.readExact(Int(packet.length)) { [weak self] payload in
                 guard let self else { return }
                 do {
-                    if type == 1 {
+                    if packet.type == 1 {
                         let frame = try SurfaceFrame.decode(payload)
                         // Acknowledge consumption on the main queue before reading another frame.
                         // This bounds queued frames to one instead of accumulating latency and RAM.

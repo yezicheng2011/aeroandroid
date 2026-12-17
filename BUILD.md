@@ -4,6 +4,7 @@
 
 
 ### Requirements
+- [Rust and Cargo](https://rustup.rs/) for the graphics protocol. Universal builds require `rustup target add aarch64-apple-darwin x86_64-apple-darwin`.
 - Apple Silicon or Intel Mac (2018 or newer), macOS 14 or later
 - Xcode Command Line Tools: `xcode-select --install`
 - `curl`, `unzip`, `tar`, `python3` (shipped with macOS)
