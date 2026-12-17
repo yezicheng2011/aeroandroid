@@ -9,6 +9,7 @@ import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location('install_runtime', ROOT / 'scripts/install-runtime.py')
@@ -131,6 +132,67 @@ class InstallRuntimeTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             with self.assertRaisesRegex(RuntimeError, 'free disk'):
                 install_runtime.ensure_space(Path(folder), gigabytes=10 ** 9)
+
+    def test_offline_license_checks_the_local_cache_without_choosing_a_mirror(self):
+        with tempfile.TemporaryDirectory() as folder:
+            cache = Path(folder)
+            lock = cache / 'runtime-lock.json'
+            lock.write_text(json.dumps({'archives': [{
+                'relative_path': 'android/image.zip',
+                'sha256': hashlib.sha256(b'valid image').hexdigest(),
+            }]}))
+            metadata = cache / 'sdk-macos'
+            metadata.mkdir()
+            (metadata / 'repository2-3.xml').write_text(
+                '<repository><license id="android-sdk-license">Local terms.</license></repository>')
+            (metadata / 'images2-3.xml').write_text('<repository/>')
+            args = ['license', '--offline', '--cache', folder]
+            with (
+                patch.object(install_runtime, 'lock_path', return_value=lock),
+                patch.object(install_runtime.mirror, 'choose_mirror') as choose_mirror,
+                patch.object(install_runtime.urllib.request, 'urlopen') as urlopen,
+                redirect_stdout(io.StringIO()) as out,
+                redirect_stderr(io.StringIO()) as err,
+            ):
+                self.assertEqual(install_runtime.main(args), 1)
+                self.assertIn('Missing runtime archive for this Mac', err.getvalue())
+                self.assertEqual(out.getvalue(), '')
+                (cache / 'android').mkdir()
+                image = cache / 'android/image.zip'
+                image.write_bytes(b'damaged')
+                self.assertEqual(install_runtime.main(args), 1)
+                self.assertIn('Checksum mismatch: image.zip', err.getvalue())
+                self.assertEqual(out.getvalue(), '')
+                image.write_bytes(b'valid image')
+                self.assertEqual(install_runtime.main(args), 0)
+                self.assertEqual(out.getvalue().strip(), 'Local terms.')
+                self.assertEqual(install_runtime.main(['verify', '--cache', folder]), 0)
+                self.assertIn('Offline runtime verified', out.getvalue())
+                choose_mirror.assert_not_called()
+                urlopen.assert_not_called()
+
+    def test_offline_install_requires_acceptance_and_uses_only_the_selected_cache(self):
+        with tempfile.TemporaryDirectory() as folder:
+            cache = Path(folder) / 'runtime-cache'
+            root = Path(folder) / 'installation'
+            lock = root.with_suffix('.json')
+            lock.write_text('{}')
+            args = ['install', '--offline', '--cache', str(cache), '--root', str(root)]
+            with (
+                patch.object(install_runtime, 'lock_path', return_value=lock),
+                patch.object(install_runtime.mirror, 'choose_mirror') as choose_mirror,
+                patch.object(install_runtime, 'download_runtime') as download,
+                patch.object(install_runtime, 'ensure_space') as ensure_space,
+                patch.object(install_runtime, 'cmd_install') as install,
+                redirect_stderr(io.StringIO()) as err,
+            ):
+                self.assertEqual(install_runtime.main(args), 1)
+                self.assertIn('Accept the Android SDK license', err.getvalue())
+                self.assertEqual(install_runtime.main(args + ['--accept-sdk-license']), 0)
+                choose_mirror.assert_not_called()
+                download.assert_not_called()
+                ensure_space.assert_called_once_with(root)
+                install.assert_called_once_with(cache, root, lock)
 
 
 if __name__ == '__main__':

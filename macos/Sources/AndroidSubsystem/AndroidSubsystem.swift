@@ -477,70 +477,125 @@ final class SubsystemModel: ObservableObject {
 struct AppCard: View {
     @EnvironmentObject var model: SubsystemModel
     let app: AndroidApp
+
+    private var isOpen: Bool { model.windows.contains(app.package) }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                if let icon = app.icon { Image(nsImage: icon).resizable().frame(width: 48, height: 48) }
-                else { Image(systemName: "app.fill").font(.system(size: 40)).foregroundStyle(.green) }
-                Spacer()
-                if model.windows.contains(app.package) {
-                    Circle().fill(.green).frame(width: 8, height: 8).help(model.t("card.window_running"))
+            HStack(alignment: .top) {
+                Group {
+                    if let icon = app.icon {
+                        Image(nsImage: icon).resizable().scaledToFit()
+                    } else {
+                        Image(systemName: "app.dashed")
+                            .font(.system(size: 25, weight: .medium))
+                            .foregroundStyle(Color.accentColor)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .background(Color.accentColor.opacity(0.10), in: RoundedRectangle(cornerRadius: 12))
+                    }
+                }
+                .frame(width: 48, height: 48)
+                .accessibilityHidden(true)
+
+                Spacer(minLength: 8)
+                if isOpen {
+                    Label(model.t("card.showing"), systemImage: "circle.fill")
+                        .font(.caption2.weight(.medium))
+                        .foregroundStyle(.secondary)
+                        .labelStyle(.titleAndIcon)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 4)
+                        .background(Color.secondary.opacity(0.10), in: Capsule())
                 }
             }
-            VStack(alignment: .leading, spacing: 5) {
-                Text(app.label).font(.headline).lineLimit(1)
-                Text(app.package).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(app.label).font(.headline).lineLimit(1).help(app.label)
+                Text(app.package).font(.caption).foregroundStyle(.secondary)
+                    .lineLimit(1).truncationMode(.middle).help(app.package)
             }
             HStack {
-                Button(model.windows.contains(app.package) ? model.t("card.show") : model.t("card.open")) { model.launch(app) }
-                    .buttonStyle(.borderedProminent).tint(.green)
-                    .disabled(model.busy)
+                Button(model.t(isOpen ? "card.show" : "card.open")) { model.launch(app) }
+                    .buttonStyle(.bordered)
+                    .accessibilityLabel(Text(model.t(isOpen ? "card.show_app" : "card.open_app", app.label)))
                 Spacer()
                 Menu {
-                    if model.windows.contains(app.package) { Button(model.t("card.close_window")) { model.close(app) } }
+                    if isOpen { Button(model.t("card.close_window")) { model.close(app) } }
                     Button(model.t("card.create_launcher")) { model.exportLauncher(app) }
                     Divider()
                     Button(model.t("card.uninstall"), role: .destructive) { model.uninstall(app) }
-                } label: { Image(systemName: "ellipsis") }.menuStyle(.borderlessButton).frame(width: 22)
-                    .disabled(model.busy)
+                } label: {
+                    Label(model.t("card.actions", app.label), systemImage: "ellipsis.circle")
+                        .labelStyle(.iconOnly)
+                }
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
             }
+            .controlSize(.small)
+            .disabled(model.busy)
         }
-        .padding(18).background(.background, in: RoundedRectangle(cornerRadius: 16))
-        .overlay(RoundedRectangle(cornerRadius: 16).stroke(.quaternary))
+        .padding(16)
+        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 14))
+        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(.quaternary))
     }
 }
 
 struct LibraryView: View {
     @EnvironmentObject var model: SubsystemModel
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 22) {
-            HStack(alignment: .top) {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(model.t("lib.title")).font(.largeTitle.bold())
-                    Text(model.t("lib.subtitle", model.android, model.windows.count))
-                        .foregroundStyle(.secondary)
-                }
-                Spacer()
-                Button(model.t("lib.install_apk"), systemImage: "plus") { model.chooseAPKs() }
-                    .buttonStyle(.borderedProminent).disabled(model.busy)
-            }
-            TextField(model.t("lib.search"), text: $model.search).textFieldStyle(.roundedBorder)
-            if model.state != "running" {
-                ContentUnavailableView {
-                    Label(model.t("lib.not_running_title"), systemImage: "cpu")
-                } description: { Text(model.t("lib.not_running_body")) }
-                actions: { Button(model.t("lib.boot", model.android)) { model.boot() }.disabled(model.busy) }
-            } else if model.apps.isEmpty {
-                ContentUnavailableView(model.t("lib.empty_title"), systemImage: "square.grid.2x2", description: Text(model.t("lib.empty_body")))
-            } else {
-                ScrollView {
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 230), spacing: 18)], spacing: 18) {
-                        ForEach(model.filteredApps) { AppCard(app: $0) }
-                    }.padding(2)
+        VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: 7) {
+                Text(model.t("nav.library")).font(.largeTitle.bold())
+                    .accessibilityAddTraits(.isHeader)
+                if model.state == "running" {
+                    HStack(spacing: 14) {
+                        Label(model.t("lib.installed_count", model.apps.count), systemImage: "square.grid.2x2")
+                        Label(model.t("lib.open_count", model.windows.count), systemImage: "macwindow")
+                    }
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
                 }
             }
-            Spacer(minLength: 0)
-        }.padding(28)
+            .padding(.horizontal, 28)
+            .padding(.vertical, 24)
+            libraryContent
+        }
+        .searchable(text: $model.search, placement: .toolbar, prompt: Text(model.t("lib.search")))
+    }
+
+    @ViewBuilder private var libraryContent: some View {
+        if model.state != "running" {
+            ContentUnavailableView {
+                Label(model.t("lib.not_running_title"), systemImage: "cpu")
+            } description: {
+                Text(model.t("lib.not_running_body"))
+            } actions: {
+                Button(model.t("lib.boot", model.android)) { model.boot() }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(model.busy)
+            }
+        } else if model.apps.isEmpty {
+            ContentUnavailableView {
+                Label(model.t("lib.empty_title"), systemImage: "square.grid.2x2")
+            } description: {
+                Text(model.t("lib.empty_body"))
+            } actions: {
+                Button(model.t("lib.install_apk")) { model.chooseAPKs() }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(model.busy)
+            }
+        } else if model.filteredApps.isEmpty {
+            ContentUnavailableView.search(text: model.search)
+        } else {
+            ScrollView {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 180), spacing: 14)], spacing: 14) {
+                    ForEach(model.filteredApps) { AppCard(app: $0) }
+                }
+                .padding(.horizontal, 28)
+                .padding(.bottom, 24)
+            }
+        }
     }
 }
 
@@ -554,11 +609,11 @@ struct FilesView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                Text(model.t("files.title")).font(.largeTitle.bold())
+                Text(model.t("nav.files")).font(.largeTitle.bold())
+                    .accessibilityAddTraits(.isHeader)
                 GroupBox {
-                    VStack(alignment: .leading, spacing: 14) {
-                        Text(model.t("storage.title")).font(.title2.bold())
-                        Text(model.t("storage.hint")).foregroundStyle(.secondary)
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text(model.t("storage.hint")).font(.callout).foregroundStyle(.secondary)
                         HStack {
                             Button(model.t("storage.add_folder"), systemImage: "folder.badge.plus") {
                                 model.shareFolders(readOnly: readOnly)
@@ -578,8 +633,10 @@ struct FilesView: View {
                         } else {
                             ForEach(model.sharedFolders) { folder in
                                 Divider()
-                                HStack(alignment: .top, spacing: 12) {
-                                    Image(systemName: "folder").font(.title3).padding(.top, 2)
+                                HStack(spacing: 12) {
+                                    Image(systemName: "folder.fill").font(.title3)
+                                        .foregroundStyle(Color.accentColor)
+                                        .accessibilityHidden(true)
                                     VStack(alignment: .leading, spacing: 3) {
                                         Text(folder.name).font(.headline)
                                         Text(folder.path).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
@@ -588,16 +645,25 @@ struct FilesView: View {
                                     }
                                     Spacer()
                                     Button(model.t("storage.open_finder")) { model.openSharedFolder(folder) }
-                                    Button(model.t("storage.stop_sharing")) { model.unshareFolder(folder) }.disabled(model.busy)
+                                    Menu {
+                                        Button(model.t("storage.stop_sharing"), role: .destructive) { model.unshareFolder(folder) }
+                                    } label: {
+                                        Label(model.t("storage.actions", folder.name), systemImage: "ellipsis.circle")
+                                            .labelStyle(.iconOnly)
+                                    }
+                                    .menuStyle(.borderlessButton)
+                                    .menuIndicator(.hidden)
+                                    .disabled(model.busy)
                                 }
                             }
                         }
                         Text(model.t("storage.scope")).font(.caption).foregroundStyle(.secondary)
                     }.frame(maxWidth: .infinity, alignment: .leading).padding(8)
+                } label: {
+                    Label(model.t("storage.title"), systemImage: "folder")
                 }
                 GroupBox {
-                    VStack(alignment: .leading, spacing: 14) {
-                        Text(model.t("files.exchange_title")).font(.headline)
+                    VStack(alignment: .leading, spacing: 12) {
                         Text(model.t("files.hint")).font(.callout).foregroundStyle(.secondary)
                         HStack {
                             Button(model.t("files.import"), systemImage: "arrow.down.doc") { model.importFiles() }
@@ -617,8 +683,13 @@ struct FilesView: View {
                             }
                         }
                     }.frame(maxWidth: .infinity, alignment: .leading).padding(8)
+                } label: {
+                    Label(model.t("files.exchange_title"), systemImage: "arrow.left.arrow.right")
                 }
-            }.padding(28)
+            }
+            .padding(28)
+            .frame(maxWidth: 880)
+            .frame(maxWidth: .infinity)
         }.task {
             await model.loadStorageShares()
             if model.state == "running" { await model.loadFiles() }
@@ -672,16 +743,24 @@ struct RuntimeView: View {
         }
     }
     var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(model.t("nav.settings")).font(.largeTitle.bold())
+                .accessibilityAddTraits(.isHeader)
+                .padding(.horizontal, 28)
+                .padding(.top, 24)
+            preferences
+        }
+    }
+
+    private var preferences: some View {
         Form {
             Section(model.t("settings.runtime")) {
-                HStack {
-                    Text(model.t("settings.android_ver"))
-                    Spacer()
-                    Text("Android 17 · API 37").foregroundStyle(.secondary)
-                }
-                Text(model.t("settings.android_hint"))
-                    .font(.caption).foregroundStyle(.secondary)
+                LabeledContent(model.t("settings.android_ver"), value: model.t("settings.android_value"))
+            }
+            Section(model.t("settings.memory")) {
                 memoryControls
+            }
+            Section(model.t("settings.performance")) {
                 Stepper(model.t("settings.cores", cores), value: $cores, in: 2...12)
                 Picker(model.t("settings.fps"), selection: $fps) {
                     ForEach([15, 30, 60], id: \.self) { Text("\($0) FPS").tag($0) }
@@ -691,13 +770,16 @@ struct RuntimeView: View {
                     Text(model.t("settings.gpu.host")).tag("host")
                 }
                 Text(model.t("settings.gpu_hint")).font(.caption).foregroundStyle(.secondary)
-                Button(model.t("settings.save")) {
-                    model.saveConfiguration(memoryMode: memoryMode, memory: memory,
-                        minimumMemory: minimumMemory, maximumMemory: maximumMemory, cores: cores, fps: fps, gpu: gpu)
-                }
+                HStack {
+                    Text(model.t("settings.config_hint")).font(.caption).foregroundStyle(.secondary)
+                    Spacer()
+                    Button(model.t("settings.save")) {
+                        model.saveConfiguration(memoryMode: memoryMode, memory: memory,
+                            minimumMemory: minimumMemory, maximumMemory: maximumMemory, cores: cores, fps: fps, gpu: gpu)
+                    }
+                    .buttonStyle(.borderedProminent)
                     .disabled(!loadedConfiguration || model.busy || model.state == "running" || model.state == "booting")
-                Text(model.t("settings.config_hint"))
-                    .font(.caption).foregroundStyle(.secondary)
+                }
             }
             GamepadSettings()
             Section(model.t("settings.notifications")) {
@@ -735,7 +817,8 @@ struct RuntimeView: View {
                     }
                 }
             }
-        }.formStyle(.grouped)
+        }
+        .formStyle(.grouped)
         .onReceive(model.$config) { configuration in
             // Wait for the first backend response, then preserve unsaved edits during polling.
             guard !loadedConfiguration, !configuration.isEmpty else { return }
@@ -751,52 +834,112 @@ struct RuntimeView: View {
     }
 }
 
+private enum ManagementSection: CaseIterable, Hashable {
+    case library, widgets, files, settings
+
+    var title: String {
+        switch self {
+        case .library: return L10n.t("nav.library")
+        case .widgets: return L10n.t("nav.widgets")
+        case .files: return L10n.t("nav.files")
+        case .settings: return L10n.t("nav.settings")
+        }
+    }
+
+    var icon: String {
+        switch self {
+        case .library: return "square.grid.2x2"
+        case .widgets: return "rectangle.3.group"
+        case .files: return "folder"
+        case .settings: return "gearshape"
+        }
+    }
+}
+
 struct MainView: View {
     @EnvironmentObject var model: SubsystemModel
-    @CompatibleState<String?> private var section: String? = "apps"
+    @CompatibleState<ManagementSection?> private var selection: ManagementSection? = .library
+
+    private var section: ManagementSection { selection ?? .library }
+    private var canStop: Bool { model.state == "running" || model.state == "booting" }
+
     var body: some View {
         NavigationSplitView {
-            VStack(alignment: .leading, spacing: 14) {
-                HStack(spacing: 10) {
-                    LogoView().frame(width: 30, height: 30)
-                    Text(model.t("app.title")).font(.headline)
-                }.padding(.horizontal, 16).padding(.top, 22)
-                List(selection: $section) {
-                    Label(model.t("nav.library"), systemImage: "square.grid.2x2").tag("apps")
-                    Label(model.t("nav.widgets"), systemImage: "rectangle.3.group").tag("widgets")
-                    Label(model.t("nav.files"), systemImage: "folder").tag("files")
-                    Label(model.t("nav.settings"), systemImage: "slider.horizontal.3").tag("settings")
-                }.listStyle(.sidebar)
-                VStack(alignment: .leading, spacing: 10) {
-                    HStack {
-                        Circle().fill(model.state == "running" ? .green : .secondary).frame(width: 7, height: 7)
-                        Text(model.stateLabel).font(.caption)
+            List(selection: $selection) {
+                ForEach(ManagementSection.allCases, id: \.self) { destination in
+                    Label(destination.title, systemImage: destination.icon).tag(destination)
+                }
+            }
+            .listStyle(.sidebar)
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                VStack(spacing: 0) {
+                    Divider()
+                    HStack(spacing: 10) {
+                        LogoView()
+                            .frame(width: 30, height: 30)
+                            .accessibilityHidden(true)
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(model.t("runtime.version", model.android)).font(.callout.weight(.semibold))
+                            HStack(spacing: 5) {
+                                Circle()
+                                    .fill(model.state == "running" ? Color.green : Color.secondary)
+                                    .frame(width: 6, height: 6)
+                                    .accessibilityHidden(true)
+                                Text(model.stateLabel).font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                        Spacer(minLength: 0)
                     }
-                    if model.state == "running" || model.state == "booting" {
-                        Button(model.t("nav.stop"), systemImage: "stop.circle") { model.stop() }
-                    } else { Button(model.t("nav.start"), systemImage: "play.circle") { model.boot() } }
-                }.disabled(model.busy).padding(16)
-            }.navigationSplitViewColumnWidth(min: 190, ideal: 220)
+                    .padding(14)
+                    .accessibilityElement(children: .combine)
+                }
+            }
+            .navigationSplitViewColumnWidth(min: 180, ideal: 198, max: 260)
         } detail: {
-            VStack(spacing: 0) {
+            detail
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Color(nsColor: .windowBackgroundColor))
+            .safeAreaInset(edge: .bottom, spacing: 0) {
                 if model.busy {
-                    HStack { ProgressView().controlSize(.small); Text(model.progress).font(.callout); Spacer() }
-                        .padding(12).background(.green.opacity(0.08))
+                    VStack(spacing: 0) {
+                        Divider()
+                        HStack(spacing: 9) {
+                            ProgressView().controlSize(.small).accessibilityHidden(true)
+                            Text(model.progress).font(.callout)
+                            Spacer()
+                        }
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 9)
+                    }
+                    .background(.bar)
                 }
-                switch section {
-                case "widgets": DesktopWidgetsView(coordinator: model.desktopWidgets)
-                case "files": FilesView()
-                case "settings": RuntimeView()
-                default: LibraryView()
+            }
+            .toolbar {
+                ToolbarItemGroup(placement: .primaryAction) {
+                    Button(model.t(canStop ? "nav.stop" : "nav.start"),
+                           systemImage: canStop ? "stop.circle" : "play.circle") {
+                        if canStop { model.stop() } else { model.boot() }
+                    }
+                    .help(model.t(canStop ? "nav.stop" : "nav.start"))
+                    .disabled(model.busy)
+
+                    if section != .widgets {
+                        Button(model.t("nav.refresh"), systemImage: "arrow.clockwise") {
+                            model.operation(L10n.t("prog.refresh")) { await model.refresh() }
+                        }
+                        .help(model.t("nav.refresh"))
+                        .disabled(model.busy)
+                    }
+
+                    if section == .library {
+                        Button(model.t("lib.install_apk"), systemImage: "plus") { model.chooseAPKs() }
+                            .help(model.t("lib.install_apk"))
+                            .disabled(model.busy)
+                    }
                 }
-            }.background(Color(nsColor: .windowBackgroundColor))
+            }
         }
-        .frame(minWidth: 900, minHeight: 620)
-        .toolbar {
-            Button(model.t("nav.refresh"), systemImage: "arrow.clockwise") {
-                model.operation(L10n.t("prog.refresh")) { await model.refresh() }
-            }.disabled(model.busy)
-        }
+        .frame(minWidth: 860, minHeight: 600)
         .alert(model.t("alert.failed_title"), isPresented: Binding(get: { model.error != nil }, set: { if !$0 { model.error = nil } })) {
             Button(model.t("alert.ok"), role: .cancel) { model.error = nil }
             Button(model.t("alert.view_logs")) { model.showLogs(); model.error = nil }
@@ -829,6 +972,15 @@ struct MainView: View {
             return true
         }
         .task { model.beginPolling() }
+    }
+
+    @ViewBuilder private var detail: some View {
+        switch section {
+        case .library: LibraryView()
+        case .widgets: DesktopWidgetsView(coordinator: model.desktopWidgets)
+        case .files: FilesView()
+        case .settings: RuntimeView()
+        }
     }
 }
 
@@ -875,6 +1027,7 @@ struct AndroidSubsystemApp: App {
                 Task { await setup.confirmInstalledRuntime() }
             }
         }
+        .defaultSize(width: 1080, height: 720)
         .commands {
             CommandGroup(after: .newItem) {
                 Button(model.t("lib.install_apk")) { model.chooseAPKs() }.keyboardShortcut("i", modifiers: .command)

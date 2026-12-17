@@ -9,7 +9,7 @@ Design-time tool, not part of the build: the files it writes are committed.
 A letter "a" (ring plus stem) trails three streaks of wind: aero. It sits on a squircle tile, the shape of a
 macOS app icon, as frosted glass with a soft shadow; the streaks fade in from nothing like motion trails.
 
-The logo has a light look (white glass on a blue-to-mint tile) and a dark look (a glowing azure-to-mint "a" on a
+The logo has a light look (white glass on a violet-to-cyan tile) and a dark look (a glowing lavender-to-cyan "a" on a
 deep navy tile with an aurora glow and a thin lit rim). assets/logo.svg switches between them by itself with a
 prefers-color-scheme rule inside the file, which browsers apply even when the file is loaded as an image.
 logo-light.svg and logo-dark.svg are the two fixed looks, for places that pick by theme themselves, such as the
@@ -28,10 +28,10 @@ OUT = Path(__file__).resolve().parents[1] / 'assets'
 TILE = (100, 100, 924, 924)          # left, top, right, bottom of the app-icon tile
 EXPONENT = 5                         # of the superellipse: the squircle of Apple's icons, no hard corner radius
 CORNER = 185                         # a rounded square with this radius is the same tile (SwiftUI uses it)
-RING = (520, 520, 148, 80)           # centre x, centre y, radius, stroke width
-STEM = (628, 330, 708, 710)          # left, top, right, bottom: one stroke wide, from the edge of the ring's hole to its outer edge
-STREAKS = ((150, 410, 0.75), (112, 503, 0.95), (196, 596, 0.6))   # left, top, opacity; each ends at STREAK_RIGHT
-STREAK_RIGHT, STREAK_HEIGHT = 318, 34
+RING = (564, 512, 172, 104)           # centre x, centre y, radius, stroke width
+STEM = (684, 288, 788, 736)          # left, top, right, bottom: one stroke wide, from the edge of the ring's hole to its outer edge
+STREAKS = ((192, 396, 0.75), (136, 488, 0.95), (216, 580, 0.6))   # left, top, opacity; each ends at STREAK_RIGHT
+STREAK_RIGHT, STREAK_HEIGHT = 316, 48
 FADE = (110, 300)                    # streaks fade in from nothing at x = 110 to full strength at x = 300
 GLASS = (330, 710)                   # the glyph's glass fade runs from the top of the stem to its bottom
 INK_LINE = ((140, 300), (730, 730))  # the line the ink's two colours run along
@@ -42,7 +42,7 @@ RIM_INSET, RIM_WIDTH = 6, 5
 
 LOOKS = {
     'light': {
-        'tile': ('#3b6bff', '#18b4f2', '#25e3b4'),           # top left, middle (at 55%), bottom right
+        'tile': ('#6938ed', '#2956ed', '#09ced9'),           # top left, middle (at 55%), bottom right
         'lit': ('#ffffff', 0.26),
         'aurora': (),                                        # glows in the tile corners: colour, opacity, x, y
         'rim': None,                                         # lit edge: from colour, to colour, opacity
@@ -50,15 +50,19 @@ LOOKS = {
         'shadow': ('#04206b', 0.30, 14, 16),                 # colour, opacity, offset down, blur
     },
     'dark': {
-        'tile': ('#18223d', '#0f1730', '#070c19'),
+        'tile': ('#251a46', '#10142c', '#070817'),
         'lit': ('#9db8ff', 0.16),
         'aurora': (('#2f6bff', 0.42, 0.12, 1.0), ('#1be0b4', 0.22, 0.95, 0.0)),
         'rim': ('#5b8cff', '#3de8c2', 0.55),
-        'ink': ('#8fb4ff', '#43e8c4'), 'glass': 1.0,
+        'ink': ('#c3acff', '#55edff'), 'glass': 1.0,
         'shadow': ('#4da3ff', 0.55, 6, 20),                  # a glow rather than a shadow
     },
 }
-FILES = {'logo.svg': 'auto', 'logo-light.svg': 'light', 'logo-dark.svg': 'dark'}
+LOOKS['sunset'] = {**LOOKS['light'], 'tile': ('#ff9833', '#f73359', '#9229bd'),
+                   'shadow': ('#67002c', 0.3, 14, 16)}
+LOOKS['graphite'] = {**LOOKS['light'], 'tile': ('#42454e', '#27292f', '#090a0d'),
+                     'shadow': ('#000000', 0.4, 14, 16)}
+FILES = {'logo.svg': 'auto', **{f'logo-{name}.svg': name for name in LOOKS}}
 MIDDLE = 0.55
 
 
@@ -87,7 +91,7 @@ def svg(look):
     """The logo as SVG text. look: 'light', 'dark', or 'auto' (light, turning dark with the viewer's theme)."""
     adaptive = look == 'auto'
     light, dark = LOOKS['light'], LOOKS['dark']
-    base = dark if look == 'dark' else light
+    base = light if adaptive else LOOKS[look]
     hook = lambda name: f' class="{name}"' if adaptive else ''        # the dark rule finds these
     ink_id = lambda name: f'ink-{name}' if adaptive else 'ink'
     left, top, right, bottom = TILE

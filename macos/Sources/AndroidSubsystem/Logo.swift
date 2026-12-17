@@ -17,16 +17,16 @@ struct LogoView: View {
 
     private var dark: Bool { scheme == .dark }
 
-    // Light: white glass on a blue-to-mint tile. Dark: an azure-to-mint glow on a deep navy tile with a lit rim.
+    // Light: white glass on a violet-to-cyan tile. Dark: a lavender-to-cyan glow on a deep navy tile with a lit rim.
     private var skyStops: [Gradient.Stop] {
-        let colors = dark ? [Color(hex: 0x18223d), Color(hex: 0x0f1730), Color(hex: 0x070c19)]
-                          : [Color(hex: 0x3b6bff), Color(hex: 0x18b4f2), Color(hex: 0x25e3b4)]
+        let colors = dark ? [Color(hex: 0x251a46), Color(hex: 0x10142c), Color(hex: 0x070817)]
+                          : [Color(hex: 0x6938ed), Color(hex: 0x2956ed), Color(hex: 0x09ced9)]
         return [Gradient.Stop(color: colors[0], location: 0), Gradient.Stop(color: colors[1], location: 0.55),
                 Gradient.Stop(color: colors[2], location: 1)]
     }
     private var litColor: Color { dark ? Color(hex: 0x9db8ff) : Color.white }
     private var litAlpha: Double { dark ? 0.16 : 0.26 }
-    private var inkColors: [Color] { dark ? [Color(hex: 0x8fb4ff), Color(hex: 0x43e8c4)] : [Color.white, Color.white] }
+    private var inkColors: [Color] { dark ? [Color(hex: 0xc3acff), Color(hex: 0x55edff)] : [Color.white, Color.white] }
     private var glassLevel: Double { dark ? 1.0 : 0.84 }
     private var shadowColor: Color { dark ? Color(hex: 0x4da3ff).opacity(0.55) : Color(hex: 0x04206b).opacity(0.3) }
     private var shadowDrop: CGFloat { dark ? 6 : 14 }
@@ -85,10 +85,10 @@ struct LogoView: View {
         let u = side / 824
         return ZStack(alignment: .topLeading) {
             Circle()
-                .stroke(Color.white, lineWidth: 80 * u)
-                .frame(width: 296 * u, height: 296 * u)
-                .position(x: 420 * u, y: 420 * u)
-            bar(u, left: 528, top: 230, width: 80, height: 380, opacity: 1)
+                .stroke(Color.white, lineWidth: 104 * u)
+                .frame(width: 344 * u, height: 344 * u)
+                .position(x: 464 * u, y: 412 * u)
+            bar(u, left: 584, top: 188, width: 104, height: 448, opacity: 1)
             streaks(u: u)
                 .mask { LinearGradient(colors: [Color.clear, Color.white], startPoint: UnitPoint(x: 10 / 824, y: 0.5), endPoint: UnitPoint(x: 200 / 824, y: 0.5)) }
         }
@@ -97,9 +97,9 @@ struct LogoView: View {
 
     private func streaks(u: CGFloat) -> some View {
         ZStack(alignment: .topLeading) {
-            bar(u, left: 50, top: 310, width: 168, height: 34, opacity: 0.75)
-            bar(u, left: 12, top: 403, width: 206, height: 34, opacity: 0.95)
-            bar(u, left: 96, top: 496, width: 122, height: 34, opacity: 0.6)
+            bar(u, left: 92, top: 296, width: 124, height: 48, opacity: 0.75)
+            bar(u, left: 36, top: 388, width: 180, height: 48, opacity: 0.95)
+            bar(u, left: 116, top: 480, width: 100, height: 48, opacity: 0.6)
         }
         .frame(width: 824 * u, height: 824 * u, alignment: .topLeading)
     }

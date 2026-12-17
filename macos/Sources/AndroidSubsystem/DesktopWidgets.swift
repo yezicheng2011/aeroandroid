@@ -230,21 +230,20 @@ struct DesktopWidgetsView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                HStack(alignment: .top) {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text(model.t("widgets.title")).font(.largeTitle.bold())
-                        Text(model.t("widgets.subtitle")).foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    Button(model.t("nav.refresh"), systemImage: "arrow.clockwise") { model.refreshWidgets() }
-                        .disabled(model.busy || coordinator.isRefreshing || model.state != "running")
+                VStack(alignment: .leading, spacing: 7) {
+                    Text(model.t("nav.widgets")).font(.largeTitle.bold())
+                        .accessibilityAddTraits(.isHeader)
+                    Text(model.t("widgets.subtitle")).foregroundStyle(.secondary)
                 }
-                Text(model.t("widgets.runtime_hint")).font(.callout).foregroundStyle(.secondary)
                 if model.state != "running" {
                     ContentUnavailableView {
                         Label(model.t("widgets.stopped_title"), systemImage: "rectangle.3.group")
                     } description: { Text(model.t("widgets.stopped_body")) }
-                    actions: { Button(model.t("lib.boot", model.android)) { model.boot() }.disabled(model.busy) }
+                    actions: {
+                        Button(model.t("lib.boot", model.android)) { model.boot() }
+                            .buttonStyle(.borderedProminent)
+                            .disabled(model.busy)
+                    }
                 } else {
                     if let error = coordinator.error {
                         Text(error).font(.callout).foregroundStyle(.orange).textSelection(.enabled)
@@ -256,7 +255,17 @@ struct DesktopWidgetsView: View {
                         installedWidgets
                     }
                 }
-            }.padding(28)
+            }
+            .padding(28)
+            .frame(maxWidth: 880)
+            .frame(maxWidth: .infinity)
+        }
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                Button(model.t("nav.refresh"), systemImage: "arrow.clockwise") { model.refreshWidgets() }
+                    .help(model.t("nav.refresh"))
+                    .disabled(model.busy || coordinator.isRefreshing || model.state != "running")
+            }
         }
         .task { await coordinator.refresh(loadProviders: true); selectFirstProvider() }
         .onChange(of: coordinator.providers.map(\.id)) { _, _ in selectFirstProvider() }
@@ -271,7 +280,6 @@ struct DesktopWidgetsView: View {
     private var providerPicker: some View {
         GroupBox {
             VStack(alignment: .leading, spacing: 14) {
-                Text(model.t("widgets.add_title")).font(.title2.bold())
                 if coordinator.providers.isEmpty {
                     Text(model.t("widgets.no_providers")).foregroundStyle(.secondary)
                 } else {
@@ -297,20 +305,23 @@ struct DesktopWidgetsView: View {
                     Text(model.t("widgets.setup_hint")).font(.caption).foregroundStyle(.secondary)
                 }
             }.frame(maxWidth: .infinity, alignment: .leading).padding(8)
+        } label: {
+            Label(model.t("widgets.add_title"), systemImage: "plus.rectangle")
         }
     }
 
     private var installedWidgets: some View {
         GroupBox {
             VStack(alignment: .leading, spacing: 14) {
-                Text(model.t("widgets.installed_title")).font(.title2.bold())
                 if coordinator.widgets.isEmpty {
                     Text(model.t("widgets.empty")).foregroundStyle(.secondary)
                 } else {
                     ForEach(coordinator.widgets) { widget in
                         Divider()
-                        HStack(alignment: .top, spacing: 12) {
-                            Image(systemName: "rectangle.3.group").font(.title2).padding(.top, 2)
+                        HStack(spacing: 12) {
+                            Image(systemName: "rectangle.3.group").font(.title3)
+                                .foregroundStyle(Color.accentColor)
+                                .accessibilityHidden(true)
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(widget.label).font(.headline)
                                 Text(widget.provider).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
@@ -328,12 +339,20 @@ struct DesktopWidgetsView: View {
                                 }
                                 Divider()
                                 Button(model.t("widgets.remove"), role: .destructive) { model.removeWidget(widget) }
-                            } label: { Image(systemName: "ellipsis") }.menuStyle(.borderlessButton).frame(width: 22)
+                            } label: {
+                                Label(model.t("widgets.actions", widget.label), systemImage: "ellipsis.circle")
+                                    .labelStyle(.iconOnly)
+                            }
+                            .menuStyle(.borderlessButton)
+                            .menuIndicator(.hidden)
                         }.disabled(model.busy || coordinator.isRefreshing)
                     }
                 }
+                Text(model.t("widgets.runtime_hint")).font(.caption).foregroundStyle(.secondary)
                 Text(model.t("widgets.desktop_hint")).font(.caption).foregroundStyle(.secondary)
             }.frame(maxWidth: .infinity, alignment: .leading).padding(8)
+        } label: {
+            Label(model.t("widgets.installed_title"), systemImage: "rectangle.3.group")
         }
     }
 
