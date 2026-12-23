@@ -10,6 +10,11 @@ struct GraphicsProtocolTests {
         catch { return }
         throw GraphicsProtocolFailure(message: "Invalid frame was accepted")
     }
+    static func rejectCompressed(_ payload: Data) throws {
+        do { _ = try SurfaceFrame.decode(payload, compressed: true) }
+        catch { return }
+        throw GraphicsProtocolFailure(message: "Invalid compressed frame was accepted")
+    }
     static func main() throws {
         let packet = try Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[1]))
         try require(packet[0] == 1, "Wrong packet type")
@@ -35,6 +40,17 @@ struct GraphicsProtocolTests {
             belowMinimum.replaceSubrange(0..<12, with: [0, 0, 0, 63, 0, 0, 0, 96, 0, 0, 0, 252])
             try reject(belowMinimum)
         }
-        print("PASS: Java → Swift frame interoperability and 7 malformed-frame checks")
+        if CommandLine.arguments.count > 3 {
+            let packed = try Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[3]))
+            try require(packed[0] == 2 && Int(packed.u32(at: 1)) == packed.count - 5, "Invalid zlib envelope")
+            let compressed = try SurfaceFrame.decode(packed.subdata(in: 5..<packed.count), compressed: true)
+            try require(compressed.width == 320 && compressed.height == 480 && compressed.pixels == frame.pixels,
+                        "Compressed frame did not match the raw pixels")
+            try rejectCompressed(packed.subdata(in: 5..<packed.count).dropLast())
+            var wrongSize = packed.subdata(in: 5..<packed.count)
+            wrongSize[23] = 1
+            try rejectCompressed(wrongSize)
+        }
+        print("PASS: Java → Swift frame interoperability and malformed-frame checks")
     }
 }

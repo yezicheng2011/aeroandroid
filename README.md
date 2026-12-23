@@ -16,9 +16,11 @@ and opens in its own window with nothing else on screen.</p>
 ## What you get
 
 1. **Download an `.apk`, double-click it.** A small installer appears, installs the app into the Android subsystem and
-   saves a Mac app for it in `~/Applications`. That app then opens by itself.
+   saves a Mac app for it in `~/Applications`. That app then opens by itself. Installing or dropping an APK in the
+   manager window creates the same Mac app.
 2. **Every Android app is a normal Mac app.** Own icon, own Dock tile, ⌘-Tab, ⌘-Q, Launchpad and Spotlight.
-   Opening it shows only that app's window. No manager window, no emulator window.
+   Opening it shows only that app's window. No manager window, no emulator window. Uninstalling the Android app
+   also removes the Mac app this manager created for it.
 3. **Automatic memory budgeting.** New installs choose a memory budget for each Android start using your Mac's
    memory and available headroom. Set a minimum and maximum, or choose a manual budget in Settings.
 4. **Shared Mac folders.** Choose a folder once and open or save its files directly from Android's system file picker.
@@ -27,12 +29,14 @@ and opens in its own window with nothing else on screen.</p>
    Carrier SMS requires a gateway from your provider.
 6. **Android desktop widgets.** Add an app's actual Android widgets to the Mac desktop, with live updates,
    buttons and scrolling. Android handles their original interaction.
-7. **Your Mac's camera works.** Android camera apps use the Mac's physical camera.
+7. **Your Mac's camera works.** When the Android Emulator lists a camera, that Mac camera is passed to Android as
+   `webcam0` for both the front and back camera. macOS asks for camera permission the first time an app uses it.
 8. **adb in one click.** Settings opens a Terminal with `adb` already connected to the subsystem, and shows the
    device's serial and address for your own adb or Android Studio.
 
 Under the hood it is the official Android Emulator running the AOSP Android image for your Mac's chip, with a native Metal
-window per app, plus an Android-side bridge for input, clipboard and notifications.
+window per app, plus an Android-side bridge for input, clipboard and notifications. App windows receive zlib-compressed
+RGBA frames from that bridge. Android audio plays through the emulator's Mac audio output.
 
 ## Install
 
@@ -41,12 +45,12 @@ The installer is a `.pkg` (this repository builds `aeroandroid-1.2.1-macOS-unive
 
 Requires a Mac (Apple Silicon, or an Intel Mac from 2018 on), macOS 14+, the Xcode Command Line Tools
 (`xcode-select --install`), about 20 GB of free disk and an internet connection. The package is small;
-the Android runtime (about 1.8 GB) is fetched by the app after you open it, because the Android
-SDK license does not allow redistribution.
+the Android runtime is fetched by the app after you open it, because the Android
+SDK license does not allow redistribution. The pinned AOSP download is about 1.8 GB on Apple Silicon and about 1.9 GB on Intel.
 
 A fresh default install is **Android 17, AOSP only**: no Magisk, microG, Aurora Store or other pre-installed apps.
 `./build.sh --pure` selects the same edition explicitly. Optional GPL extensions require `--with-gpl`;
-see [Licensing](#license) before enabling them. The external Android runtime and JDK have their own licenses.
+see [License](#license) before enabling them. The external Android runtime and JDK have their own licenses.
 Reinstalling an existing full edition disables its Magisk boot override but keeps installed third-party APKs
 and their data; remove unwanted apps explicitly.
 
@@ -162,8 +166,9 @@ If the lookup fails, the official source is used. You are not asked to pick a mi
 | GitHub releases (Magisk, Vector, microG, JDK, scrcpy, Python) | a GitHub proxy (`GH_MIRROR`) |
 | Pre-installed apps (F-Droid) | Tsinghua and NJU F-Droid mirrors (`FDROID_MIRROR`) |
 
-A mirror only changes where the bytes come from: every file is checked against its pinned SHA-256, and the official
-address is tried as a fallback, so a bad mirror cannot slip in a different file. Set the three variables to point
+A mirror only changes where the bytes come from: every pinned archive is checked against its SHA-256, and the official
+address is tried as a fallback, so a bad mirror cannot slip in a different archive. The SDK catalog XML is downloaded
+to read the license and is not itself a pinned archive. Set the three variables to point
 anywhere else in the world. Mirrors that serve identical files were checked for the Android SDK and F-Droid.
 
 ## Gaming
@@ -173,10 +178,16 @@ anywhere else in the world. Mirrors that serve identical files were checked for 
   Settings → Game controller lets you remap each button or switch controller input off. Games that read the input
   event see a gamepad; a game that lists connected input devices at startup may not, because Android here has no
   real controller hardware.
-- **Graphics.** Android runs on the Apple Silicon hypervisor and renders with the Mac's GPU: "Automatic" already picks it,
-  and Settings → Graphics acceleration can force it. Up to 60 FPS can be selected.
-- **Limits.** Frames still reach the Mac as raw pixels over a local connection, which is the ceiling for fast games, so
-  60 FPS is a cap and not a promise. Hardware video encoding would lift it but is not built yet.
+- **Graphics.** Android runs on the Mac hypervisor and renders with the Mac's GPU: "Automatic" already picks it,
+  and Settings → Graphics acceleration can force it. New installs default to a 60 FPS cap; 15, 30 and 60 can be
+  selected in Settings. A saved FPS value from an older install is kept until you change it.
+- **Frame transport.** Each app window reads an Android virtual display, compresses the RGBA frame with zlib when
+  that is smaller, and sends it over the local graphics connection. The Mac checks the compressed size and checksum
+  before drawing. An older bridge that does not offer compression still receives raw RGBA frames.
+- **Limits.** Frames still cross from Android to the Mac as pixels, after a GPU readback. 60 FPS is a cap, not a
+  promise for every game. Cross-VM zero-copy and hardware video encoding are not in this version. The guest
+  window is drawn at the Mac window's point size, with the longest side capped at 1280, so a Retina display does
+  not multiply the pixel traffic.
 
 ## Pre-installed apps
 
@@ -211,7 +222,8 @@ Phone and SMS roles where available; Phone and Messages also include default-app
 Messages use **SIP MESSAGE**. A provider SMS gateway is needed to reach ordinary mobile numbers; voice service
 alone does not imply SMS support. No third-party SIP dependency is added. Current scope is one call, text messages
 and a compatible provider: no MMS, video, ICE, SRTP or emergency calling. TLS protects signaling, not RTP media.
-Real provider and Mac audio acceptance is still required. See [docs/SIP.md](docs/SIP.md) for setup and limits.
+Call audio uses the emulator's Mac microphone and speaker path. Real provider acceptance is still required.
+See [docs/SIP.md](docs/SIP.md) for setup and limits.
 
 ## Shared storage
 
@@ -258,10 +270,13 @@ See [docs/MEMORY.md](docs/MEMORY.md) for configuration and validation details.
 
 - macOS 14+ on Apple Silicon or Intel. Android 17, AOSP. Optional root, microG and Intel ARM translation still need Mac hardware acceptance.
 - Memory is recalculated when Android starts; a running VM does not resize as workload changes.
-- Camera: the Mac camera is passed to the emulator as `webcam0` for both the front and back camera.
-  macOS asks for camera permission the first time.
+- Camera: the Mac camera is passed to the emulator as `webcam0` for both the front and back camera when the
+  emulator lists that camera. macOS asks for camera permission the first time. If no camera is listed, Android
+  camera apps do not see a Mac camera.
 - Several `.apk` files opened together are installed as one split-APK set.
 - No Google Play Store, Chrome or proprietary DroidGuard is bundled.
+- App windows use compressed pixel frames. There is no cross-VM shared GPU memory and no hardware video encoder
+  in this version.
 
 ## Optional components
 
@@ -274,7 +289,7 @@ The `microg-spoof/` module and Magisk's `host_patch.sh` are fetched from upstrea
 
 Original aeroandroid code remains **Apache-2.0, Copyright 2026 daniel.ye**. See [`LICENSE`](LICENSE),
 [`NOTICE`](NOTICE) and [`docs/LICENSING.md`](docs/LICENSING.md). No new third-party dependency is needed for
-automatic memory management.
+automatic memory management or for zlib frame compression.
 
 AOSP-only means no optional root or GPL app extensions; it does **not** mean a GPL-free runtime.
 Android includes the GPL Linux kernel, and the existing Temurin JDK is GPL-2.0 with the Classpath Exception.

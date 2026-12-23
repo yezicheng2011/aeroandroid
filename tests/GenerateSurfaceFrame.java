@@ -1,6 +1,7 @@
 import dev.dan.androidsubsystem.SurfaceWire;
 import java.io.DataOutputStream;
 import java.io.FileOutputStream;
+import java.util.zip.Deflater;
 public final class GenerateSurfaceFrame {
     public static void main(String[] args) throws Exception {
         byte[] pixels = new byte[320 * 480 * 4];
@@ -13,6 +14,17 @@ public final class GenerateSurfaceFrame {
         if (args.length > 1) {
             try (DataOutputStream output = new DataOutputStream(new FileOutputStream(args[1]))) {
                 SurfaceWire.writeFrame(output, 64, 96, 7L, new byte[64 * 96 * 4]);
+            }
+        }
+        if (args.length > 2) {
+            Deflater deflater = new Deflater(Deflater.BEST_SPEED);
+            byte[] packed = SurfaceWire.deflate(deflater, pixels, new byte[64 * 1024]);
+            deflater.end();
+            if (packed == null || packed.length + 24 >= pixels.length + 20) {
+                throw new AssertionError("UI-like frame did not compress");
+            }
+            try (DataOutputStream output = new DataOutputStream(new FileOutputStream(args[2]))) {
+                SurfaceWire.writeZlibFrame(output, 320, 480, 1234567891234L, pixels, packed);
             }
         }
         try {

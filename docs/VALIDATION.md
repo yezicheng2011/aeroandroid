@@ -16,7 +16,8 @@ This record distinguishes controlled tests, a real Android Guest, and real macOS
 | SwiftUI / Metal build and display on the M5 | Old version reported working by the user | User reported it runs normally after the gray-screen patch; the new pure AOSP image and microG still need re-acceptance on the M5 |
 | microG, GSFProxy, signature-compatibility APK and Vector archives | Host checks passed | Pinned SHA256; real aapt2 package names, manifest permissions, versions and apksigner signature verification; Vector module id and official CLI data format cross-checked. Signature hook not run in the Guest |
 | M5 pure AOSP, Magisk / Vector mounting, microG and cold boot | Pending | The install actually performs root / package / scope / both PackageInfo and certificate query checks; the server did not boot a new ARM64 AOSP Guest, so this cannot be marked as passed in advance |
-| Cross-VM shared memory / zero-copy / native audio | Not implemented | Currently an RGBA-over-TCP graphics path |
+| Cross-VM shared memory / zero-copy | Not implemented | Graphics path is zlib-compressed or raw RGBA over local TCP |
+| Emulator Mac audio | Implemented by the Android Emulator | `hw.audioOutput` and `hw.audioInput` are enabled; not a separate native audio bridge |
 
 ## Reproducing the protocol test
 
@@ -24,9 +25,10 @@ In an environment with Java and Swift compilers:
 
 ```bash
 javac -d work/protocol-java guest/src/dev/dan/androidsubsystem/SurfaceWire.java tests/GenerateSurfaceFrame.java
-java -cp work/protocol-java GenerateSurfaceFrame work/frame.bin
-swiftc macos/Sources/AndroidSubsystem/GraphicsProtocol.swift tests/GraphicsProtocolTests.swift -o work/graphics-protocol-tests
-work/graphics-protocol-tests work/frame.bin
+java -cp work/protocol-java GenerateSurfaceFrame work/frame.bin work/widget.bin work/frame.zlib.bin
+swiftc macos/Sources/AndroidSubsystem/GraphicsProtocol.swift macos/Sources/AndroidSubsystem/L10n.swift tests/GraphicsProtocolTests.swift -o work/graphics-protocol-tests
+work/graphics-protocol-tests work/frame.bin work/widget.bin work/frame.zlib.bin
+
 ```
 
 ## Real Guest test

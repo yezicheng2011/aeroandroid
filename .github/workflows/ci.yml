@@ -43,9 +43,9 @@ jobs:
         run: |
           mkdir -p work/wire-tests
           javac --release 8 -d work/wire-tests guest/src/dev/dan/androidsubsystem/SurfaceWire.java tests/GenerateSurfaceFrame.java
-          java -cp work/wire-tests GenerateSurfaceFrame work/wire-tests/app.packet work/wire-tests/widget.packet
+          java -cp work/wire-tests GenerateSurfaceFrame work/wire-tests/app.packet work/wire-tests/widget.packet work/wire-tests/app.zlib.packet
           swiftc macos/Sources/AndroidSubsystem/GraphicsProtocol.swift macos/Sources/AndroidSubsystem/L10n.swift tests/GraphicsProtocolTests.swift -o work/wire-tests/check
-          work/wire-tests/check work/wire-tests/app.packet work/wire-tests/widget.packet
+          work/wire-tests/check work/wire-tests/app.packet work/wire-tests/widget.packet work/wire-tests/app.zlib.packet
   guest-apk:
     runs-on: ubuntu-latest
     steps:

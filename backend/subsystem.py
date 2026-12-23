@@ -29,7 +29,7 @@ COMPANION = "dev.dan.androidsubsystem"
 AUTHORITY = COMPANION + ".bridge"
 DEFAULTS = {"android": 17, "image_tag": "default", "port": 5580, "memory_mb": 4096, "memory_mode": "auto",
             "memory_min_mb": 2048, "memory_max_mb": 8192, "cores": 4,
-            "resolution": "1280x960/200", "fps": 30, "bitrate": "12M", "gpu": "auto"}
+            "resolution": "1280x960/200", "fps": 60, "bitrate": "12M", "gpu": "auto"}
 RETIRED_ANDROID = (16,)   # no longer offered; a saved config that still names one is upgraded by migrate_legacy()
 
 
@@ -186,6 +186,8 @@ class Controller:
         # directly and always cold boots, because Magisk modules apply at boot.
         self.quick_boot = False
         self.children = {}
+        self._avd_checked = False
+        self._guest_prepared = None
         saved = read_json(self.root / "config.json", {})
         self.config = self.loaded_config(saved)
         self.validate_config(self.config)
@@ -392,10 +394,14 @@ class Controller:
     def device(self):
         r = self.adb("get-state", timeout=5, check=False)
         if r.returncode or r.stdout.strip() != "device":
+            self._avd_checked = False
             return False
+        if self._avd_checked:
+            return True
         actual = self.adb("emu", "avd", "name", timeout=5, check=False).stdout.splitlines()
         if not actual or actual[0].strip() != self.avd:
             raise SubsystemError(f"Port {self.config['port']} belongs to another emulator; refusing to control it")
+        self._avd_checked = True
         return True
 
     def ready(self):
@@ -406,6 +412,23 @@ class Controller:
         api = self.adb("shell", "getprop", "ro.build.version.sdk").stdout.strip()
         if api != str(self.api):
             raise SubsystemError(f"Expected Android API {self.api}, got {api}")
+
+    def prepare_guest(self):
+        """Wake the headless display and apply the window settings once per emulator process."""
+        record = read_json(self.root / "emulator.json", {})
+        marker = record.get("birth") or record.get("pid")
+        if marker and self._guest_prepared == marker:
+            return
+        # One adb shell instead of six: every app window used to pay for each round trip.
+        self.adb("shell", "sh", "-c",
+                 "input keyevent KEYCODE_WAKEUP; "
+                 "wm dismiss-keyguard; "
+                 "settings put global force_resizable_activities 1; "
+                 "settings put global enable_freeform_support 1; "
+                 "settings put global stay_on_while_plugged_in 3; "
+                 "mkdir -p /sdcard/Download/MacBridge",
+                 check=False)
+        self._guest_prepared = marker
 
     def diagnostic(self):
         checks = []
@@ -542,7 +565,7 @@ class Controller:
     def webcam_flags(self):
         """Show the Mac's camera to Android's camera app when one is connected."""
         try:
-            listing = self.run([self.tool("emulator"), "-webcam", "list"], timeout=20, check=False).stdout
+            listing = self.run([self.tool("emulator"), "-webcam", "list"], timeout=5, check=False).stdout
         except SubsystemError:
             return []
         return ["-camera-back", "webcam0", "-camera-front", "webcam0"] if "webcam0" in listing else []
@@ -569,10 +592,11 @@ class Controller:
             p = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=f, stderr=f,
                                  env=self.env, start_new_session=True)
         self.children[p.pid] = p
-        for _ in range(8):   # a process that is going to fail on its arguments usually does so within a moment
-            time.sleep(0.1)
+        deadline = time.monotonic() + 0.7   # a process that fails on its arguments usually does so within a moment
+        while time.monotonic() < deadline:
             if p.poll() is not None:
                 break
+            time.sleep(0.02)
         if p.poll() is not None:
             raise SubsystemError(f"Runtime exited ({p.returncode}). {self.log_tail(log_name, 3000)}")
         birth = self.run(["/bin/ps", "-p", str(p.pid), "-o", "lstart="], check=False)
@@ -612,25 +636,22 @@ class Controller:
                 record = self.spawn(argv, "emulator.log")
                 record.update({"memory_mb": memory["selected_mb"], "memory_mode": memory["mode"]})
                 atomic_json(self.root / "emulator.json", record)
+                self._avd_checked = False
+                self._guest_prepared = None
             deadline = time.monotonic() + self.boot_timeout
             while time.monotonic() < deadline:
                 if self.device() and self.adb("shell", "getprop", "sys.boot_completed", check=False).stdout.strip() == "1":
                     break
                 if not self.running_emulator() and not self.device():
                     raise SubsystemError("Android stopped while starting. " + self.log_tail("emulator.log"))
-                time.sleep(1)
+                time.sleep(0.2)
             else:
                 raise SubsystemError(f"Boot exceeded {self.boot_timeout} seconds; emulator left running for diagnosis "
                                      "(set ANDROID_SUBSYSTEM_BOOT_TIMEOUT to wait longer)")
             self.ready()
             # A headless guest's default display can remain asleep even after
             # boot completes. Wake its power group before opening app displays.
-            self.adb("shell", "input", "keyevent", "KEYCODE_WAKEUP", check=False)
-            self.adb("shell", "wm", "dismiss-keyguard", check=False)
-            self.adb("shell", "settings", "put", "global", "force_resizable_activities", "1")
-            self.adb("shell", "settings", "put", "global", "enable_freeform_support", "1")
-            self.adb("shell", "settings", "put", "global", "stay_on_while_plugged_in", "3")
-            self.adb("shell", "mkdir", "-p", "/sdcard/Download/MacBridge")
+            self.prepare_guest()
             if self.storage_shares()["shares"]:
                 self.start_storage_locked()
             return {"state": "running", "android": self.config["android"], "serial": self.serial}
@@ -725,6 +746,8 @@ class Controller:
             else:
                 raise SubsystemError("Emulator has not stopped yet; settings remain locked")
             (self.root / "emulator.json").unlink(missing_ok=True)
+            self._avd_checked = False
+            self._guest_prepared = None
             for pid, child in list(self.children.items()):
                 if child.poll() is not None:
                     child.wait()
@@ -801,7 +824,8 @@ class Controller:
             w, h, dpi = map(int, re.split(r"[x/]", self.config["resolution"]))
             return {"port": record["port"], "token": token_path.read_text(), "version": 1,
                     "package": package, "width": min(w, 2560), "height": min(h, 2560), "dpi": dpi,
-                    "fps": min(self.config["fps"], 60), "transport": "rgba-tcp-v1"}
+                    "fps": min(self.config["fps"], 60), "transport": "rgba-tcp-v1",
+                    "frames": ["zlib", "rgba"]}
 
     def terminate(self, record):
         if self.process_matches(record):
@@ -894,7 +918,7 @@ class Controller:
                 raise SubsystemError(output[-2000:] or "APK installation failed")
             return {"installed": [p.name for p in paths]}
 
-    def uninstall(self, package):
+    def uninstall(self, package, app_path=None, destination=None):
         package_name(package)
         self.ready()
         self.close(package)
@@ -902,7 +926,26 @@ class Controller:
             result = self.adb("uninstall", package, timeout=90)
             if "Success" not in result.stdout:
                 raise SubsystemError(result.stdout or "Uninstall failed")
-            return {"uninstalled": package}
+            removed = self.remove_launchers(package, app_path, destination) if app_path and destination else []
+            return {"uninstalled": package, "removed_launchers": removed}
+
+    def remove_launchers(self, package, app_path, destination):
+        """Delete the Mac apps this manager made for one Android package. Other bundles are left alone."""
+        package_name(package)
+        app = Path(app_path).resolve()
+        removed = []
+        folder = Path(destination).expanduser()
+        if not folder.is_dir():
+            return removed
+        for bundle in sorted(folder.glob("*.app")):
+            info = read_plist(bundle / "Contents/Info.plist")
+            if info.get("AndroidPackage") != package:
+                continue
+            if Path(info.get("SubsystemAppPath", "")).resolve() != app:
+                continue
+            shutil.rmtree(bundle)
+            removed.append(bundle.name)
+        return removed
 
     def push(self, files):
         self.ready()
@@ -1394,7 +1437,8 @@ def dispatch(controller, action, params):
              "widget-session": lambda: controller.widget_session(params["id"]),
              "configure-widget": lambda: controller.widget_session(params["id"], configure=True),
              "close": lambda: controller.close(params["package"]), "install": lambda: controller.install(params["files"]),
-             "uninstall": lambda: controller.uninstall(params["package"]), "push": lambda: controller.push(params["files"]),
+             "uninstall": lambda: controller.uninstall(params["package"], params.get("app_path"), params.get("destination")),
+             "push": lambda: controller.push(params["files"]),
              "files": lambda: controller.files(), "pull": lambda: controller.pull(params["remote"], params["destination"]),
              "storage-shares": lambda: controller.storage_shares(),
              "share-folder": lambda: controller.share_folder(params["path"], params.get("read_only", False)),

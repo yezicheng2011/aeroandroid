@@ -18,9 +18,12 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 public final class BridgeProvider extends ContentProvider {
+    private static final Map<String, String> ICONS = new HashMap<>();
     @Override public boolean onCreate() { return true; }
     @Override public Cursor query(Uri uri, String[] projection, String selection, String[] args, String order) {
         // Explicitly check caller as well as manifest readPermission. Never expose to arbitrary APKs.
@@ -39,7 +42,7 @@ public final class BridgeProvider extends ContentProvider {
                     if (!seen.add(pkg)) continue;
                     JSONObject app = new JSONObject();
                     app.put("package", pkg); app.put("label", info.loadLabel(pm).toString());
-                    try { app.put("icon", png(info.loadIcon(pm), 64, 0)); }
+                    try { app.put("icon", cachedIcon(pm, pkg, info)); }
                     catch (RuntimeException e) { app.put("icon", ""); }
                     apps.put(app);
                 }
@@ -69,6 +72,21 @@ public final class BridgeProvider extends ContentProvider {
         MatrixCursor cursor = new MatrixCursor(new String[]{"payload"});
         cursor.addRow(new Object[]{Base64.encodeToString(result.toString().getBytes(StandardCharsets.UTF_8), Base64.NO_WRAP)});
         return cursor;
+    }
+    private static String cachedIcon(PackageManager pm, String pkg, ResolveInfo info) {
+        String stamp = pkg;
+        try { stamp = pkg + "@" + pm.getPackageInfo(pkg, 0).lastUpdateTime; }
+        catch (PackageManager.NameNotFoundException ignored) { }
+        synchronized (ICONS) {
+            String cached = ICONS.get(stamp);
+            if (cached != null) return cached;
+        }
+        String encoded = png(info.loadIcon(pm), 64, 0);
+        synchronized (ICONS) {
+            ICONS.put(stamp, encoded);
+            if (ICONS.size() > 256) ICONS.clear();
+        }
+        return encoded;
     }
     private static String png(Drawable icon, int size, int margin) {
         Bitmap bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);

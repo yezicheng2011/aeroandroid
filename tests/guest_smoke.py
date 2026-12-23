@@ -14,7 +14,7 @@ import struct
 import time
 import zlib
 
-MAX_FRAME = 20 + 2560 * 2560 * 4
+MAX_FRAME = 24 + 2560 * 2560 * 4
 
 class Session:
     def __init__(self, config, package):
@@ -44,11 +44,22 @@ class Session:
                 event = json.loads(data)
                 if event.get('event') == 'error': raise RuntimeError(event.get('message'))
                 if event.get('event') == 'ready': self.display = event['display']
-            elif kind == 1:
+            elif kind in (1, 2):
+                header = 24 if kind == 2 else 20
+                if len(data) < header: raise RuntimeError('Bad frame header')
                 w, h, stride, timestamp = struct.unpack('>IIIQ', data[:20])
-                if stride != w * 4 or len(data) != 20 + stride * h: raise RuntimeError('Bad frame geometry')
-                if self.display is not None and (width is None or width == w) and (height is None or height == h):
+                if stride != w * 4: raise RuntimeError('Bad frame geometry')
+                if kind == 2:
+                    raw_size = struct.unpack('>I', data[20:24])[0]
+                    try: pixels = zlib.decompress(data[24:])
+                    except zlib.error as error: raise RuntimeError('Bad compressed frame') from error
+                    if raw_size != stride * h or len(pixels) != raw_size: raise RuntimeError('Bad compressed frame size')
+                    data = data[:20] + pixels
+                elif len(data) != 20 + stride * h:
+                    raise RuntimeError('Bad frame geometry')
+                else:
                     pixels = data[20:]
+                if self.display is not None and (width is None or width == w) and (height is None or height == h):
                     sample_step = max(1, w * h // 4096) * 4
                     colors = len({pixels[i:i+4] for i in range(0, len(pixels), sample_step)})
                     if visible and colors < 8: continue
@@ -128,7 +139,8 @@ def main():
         response = json.loads(args.session.read_text()); config = response.get('data', response)
     else:
         if not args.port or not args.token_file: parser.error('Provide session or port + token-file')
-        config = {'port':args.port,'token':args.token_file.read_text(),'width':800,'height':600,'dpi':160,'fps':15}
+        config = {'port':args.port,'token':args.token_file.read_text(),'width':800,'height':600,'dpi':160,'fps':15,
+                  'frames':['zlib','rgba']}
     args.output.mkdir(parents=True, exist_ok=True)
     config['test_timeout'] = max(10, args.timeout)
     run(config, args.output, args.first_package)
