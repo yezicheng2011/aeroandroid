@@ -179,6 +179,20 @@ class IntegrationTests(unittest.TestCase):
         reinstall.assert_not_called()
         self.controller.stop()
 
+    def test_uninstall_removes_only_the_mac_app_this_manager_created(self):
+        app, apk, apps = self.launcher_fixture()
+        launcher = Path(self.controller.install_app([str(apk)], str(app), str(apps))['launcher'])
+        foreign = apps / 'Other.app'
+        foreign.mkdir()
+        (foreign / 'Contents').mkdir()
+        (foreign / 'Contents/Info.plist').write_bytes(plistlib.dumps({
+            'AndroidPackage': 'com.example.fixture', 'SubsystemAppPath': '/somewhere/else.app'}))
+        result = self.controller.uninstall('com.example.fixture', str(app), str(apps))
+        self.assertEqual(result['removed_launchers'], [launcher.name])
+        self.assertFalse(launcher.exists())
+        self.assertTrue(foreign.exists())
+        self.controller.stop()
+
     def test_a_failed_launcher_update_keeps_the_existing_mac_app_and_leaves_nothing_behind(self):
         app, apk, apps = self.launcher_fixture()
         launcher = Path(self.controller.install_app([str(apk)], str(app), str(apps))['launcher'])

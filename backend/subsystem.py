@@ -918,7 +918,7 @@ class Controller:
                 raise SubsystemError(output[-2000:] or "APK installation failed")
             return {"installed": [p.name for p in paths]}
 
-    def uninstall(self, package):
+    def uninstall(self, package, app_path=None, destination=None):
         package_name(package)
         self.ready()
         self.close(package)
@@ -926,7 +926,26 @@ class Controller:
             result = self.adb("uninstall", package, timeout=90)
             if "Success" not in result.stdout:
                 raise SubsystemError(result.stdout or "Uninstall failed")
-            return {"uninstalled": package}
+            removed = self.remove_launchers(package, app_path, destination) if app_path and destination else []
+            return {"uninstalled": package, "removed_launchers": removed}
+
+    def remove_launchers(self, package, app_path, destination):
+        """Delete the Mac apps this manager made for one Android package. Other bundles are left alone."""
+        package_name(package)
+        app = Path(app_path).resolve()
+        removed = []
+        folder = Path(destination).expanduser()
+        if not folder.is_dir():
+            return removed
+        for bundle in sorted(folder.glob("*.app")):
+            info = read_plist(bundle / "Contents/Info.plist")
+            if info.get("AndroidPackage") != package:
+                continue
+            if Path(info.get("SubsystemAppPath", "")).resolve() != app:
+                continue
+            shutil.rmtree(bundle)
+            removed.append(bundle.name)
+        return removed
 
     def push(self, files):
         self.ready()
@@ -1418,7 +1437,8 @@ def dispatch(controller, action, params):
              "widget-session": lambda: controller.widget_session(params["id"]),
              "configure-widget": lambda: controller.widget_session(params["id"], configure=True),
              "close": lambda: controller.close(params["package"]), "install": lambda: controller.install(params["files"]),
-             "uninstall": lambda: controller.uninstall(params["package"]), "push": lambda: controller.push(params["files"]),
+             "uninstall": lambda: controller.uninstall(params["package"], params.get("app_path"), params.get("destination")),
+             "push": lambda: controller.push(params["files"]),
              "files": lambda: controller.files(), "pull": lambda: controller.pull(params["remote"], params["destination"]),
              "storage-shares": lambda: controller.storage_shares(),
              "share-folder": lambda: controller.share_folder(params["path"], params.get("read_only", False)),

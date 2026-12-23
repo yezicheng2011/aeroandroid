@@ -16,9 +16,11 @@ and opens in its own window with nothing else on screen.</p>
 ## What you get
 
 1. **Download an `.apk`, double-click it.** A small installer appears, installs the app into the Android subsystem and
-   saves a Mac app for it in `~/Applications`. That app then opens by itself.
+   saves a Mac app for it in `~/Applications`. That app then opens by itself. Installing or dropping an APK in the
+   manager window creates the same Mac app.
 2. **Every Android app is a normal Mac app.** Own icon, own Dock tile, ⌘-Tab, ⌘-Q, Launchpad and Spotlight.
-   Opening it shows only that app's window. No manager window, no emulator window.
+   Opening it shows only that app's window. No manager window, no emulator window. Uninstalling the Android app
+   also removes the Mac app this manager created for it.
 3. **Automatic memory budgeting.** New installs choose a memory budget for each Android start using your Mac's
    memory and available headroom. Set a minimum and maximum, or choose a manual budget in Settings.
 4. **Shared Mac folders.** Choose a folder once and open or save its files directly from Android's system file picker.
@@ -43,8 +45,8 @@ The installer is a `.pkg` (this repository builds `aeroandroid-1.2.1-macOS-unive
 
 Requires a Mac (Apple Silicon, or an Intel Mac from 2018 on), macOS 14+, the Xcode Command Line Tools
 (`xcode-select --install`), about 20 GB of free disk and an internet connection. The package is small;
-the Android runtime (about 1.8 GB) is fetched by the app after you open it, because the Android
-SDK license does not allow redistribution.
+the Android runtime is fetched by the app after you open it, because the Android
+SDK license does not allow redistribution. The pinned AOSP download is about 1.8 GB on Apple Silicon and about 1.9 GB on Intel.
 
 A fresh default install is **Android 17, AOSP only**: no Magisk, microG, Aurora Store or other pre-installed apps.
 `./build.sh --pure` selects the same edition explicitly. Optional GPL extensions require `--with-gpl`;
@@ -164,8 +166,9 @@ If the lookup fails, the official source is used. You are not asked to pick a mi
 | GitHub releases (Magisk, Vector, microG, JDK, scrcpy, Python) | a GitHub proxy (`GH_MIRROR`) |
 | Pre-installed apps (F-Droid) | Tsinghua and NJU F-Droid mirrors (`FDROID_MIRROR`) |
 
-A mirror only changes where the bytes come from: every file is checked against its pinned SHA-256, and the official
-address is tried as a fallback, so a bad mirror cannot slip in a different file. Set the three variables to point
+A mirror only changes where the bytes come from: every pinned archive is checked against its SHA-256, and the official
+address is tried as a fallback, so a bad mirror cannot slip in a different archive. The SDK catalog XML is downloaded
+to read the license and is not itself a pinned archive. Set the three variables to point
 anywhere else in the world. Mirrors that serve identical files were checked for the Android SDK and F-Droid.
 
 ## Gaming

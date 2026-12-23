@@ -291,7 +291,10 @@ final class SubsystemModel: ObservableObject {
     }
     func install(_ urls: [URL]) {
         operation(L10n.t("prog.install")) {
-            _ = try await self.backend.call("install", ["files": urls.map(\.path)])
+            // Same result as double-clicking the APK: the Android app, plus its Mac app in ~/Applications.
+            let applications = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Applications")
+            _ = try await self.backend.call("install-app", ["files": urls.map(\.path),
+                "app_path": Bundle.main.bundleURL.path, "destination": applications.path])
             await self.installCompanionIfPresent()
         }
     }
@@ -309,7 +312,11 @@ final class SubsystemModel: ObservableObject {
         alert.addButton(withTitle: L10n.t("alert.uninstall")); alert.addButton(withTitle: L10n.t("alert.cancel"))
         if alert.runModal() == .alertFirstButtonReturn {
             surfaceWindows[app.package]?.close()
-            operation(L10n.t("prog.uninstall")) { _ = try await self.backend.call("uninstall", ["package": app.package]) }
+            operation(L10n.t("prog.uninstall")) {
+                let applications = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Applications")
+                _ = try await self.backend.call("uninstall", ["package": app.package,
+                    "app_path": Bundle.main.bundleURL.path, "destination": applications.path])
+            }
         }
     }
     func importFiles() {
