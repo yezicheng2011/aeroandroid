@@ -34,6 +34,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.security.MessageDigest;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.zip.Deflater;
 
 /** Shell-UID guest display service. Started by app_process, not an ordinary APK activity.
  * One authenticated connection owns one VirtualDisplay. Frames are packed RGBA8.
@@ -127,6 +128,9 @@ public final class SurfaceServer {
         long framesSent;
         boolean imageCallbackLogged;
         byte[] pixels;
+        byte[] deflateScratch;
+        Deflater deflater;
+        boolean zlibFrames;
         Image pending;              // the newest picture that came in before its turn (image thread only)
         boolean sendScheduled;      // a delayed sendPending() is queued (image thread only)
         Session(Socket s) throws Exception { socket = s; input = new DataInputStream(s.getInputStream()); output = new DataOutputStream(s.getOutputStream()); }
@@ -197,6 +201,11 @@ public final class SurfaceServer {
                 dpi = hello.optInt("dpi", 200); fps = hello.optInt("fps", 30);
                 validateSize(width, height, dpi);
                 if (fps < 15 || fps > 60) throw new IllegalArgumentException("Bad frame rate");
+                zlibFrames = acceptsZlib(hello);
+                if (zlibFrames) {
+                    deflater = new Deflater(Deflater.BEST_SPEED);
+                    deflateScratch = new byte[64 * 1024];
+                }
                 images = new HandlerThread("surface-images"); images.start(); imageHandler = new Handler(images.getLooper());
                 reader = newReader(width, height);
                 DisplayManager manager = context.getSystemService(DisplayManager.class);
@@ -220,7 +229,8 @@ public final class SurfaceServer {
                 startApplication();
                 JSONObject ready = new JSONObject(); ready.put("event", "ready"); ready.put("display", displayId);
                 ready.put("details", displayDetails());
-                ready.put("width", width); ready.put("height", height); ready.put("transport", "rgba-tcp-v1"); json(ready);
+                ready.put("width", width); ready.put("height", height);
+                ready.put("transport", zlibFrames ? "zlib-rgba-tcp-v1" : "rgba-tcp-v1"); json(ready);
                 if (widgetId > 0) publishWidgetState();
                 socket.setSoTimeout(0);
                 while (!closed.get()) control(readControl());
@@ -232,6 +242,7 @@ public final class SurfaceServer {
                 if (display != null) { try { display.release(); } catch (RuntimeException failure) { System.err.println("Surface display cleanup: " + failure); } }
                 if (reader != null) { try { reader.close(); } catch (RuntimeException failure) { System.err.println("Surface reader cleanup: " + failure); } }
                 if (images != null) images.quitSafely();
+                if (deflater != null) { deflater.end(); deflater = null; }
             }
         }
         ImageReader newReader(int w, int h) {
@@ -280,7 +291,7 @@ public final class SurfaceServer {
                 if (stride == w * 4) { data.position(0); data.get(pixels, 0, count); }   // one copy when rows are tightly packed
                 else for (int row = 0; row < h; row++) { data.position(row * stride); data.get(pixels, row * w * 4, w * 4); }
                 synchronized (this) {
-                    SurfaceWire.writeFrame(output, w, h, image.getTimestamp(), pixels);
+                    writePackedFrame(w, h, image.getTimestamp());
                 }
                 if (framesSent++ == 0) {
                     System.out.println("Surface first-frame package=" + packageName + " display=" + displayId
@@ -289,6 +300,24 @@ public final class SurfaceServer {
             } catch (Throwable failure) {
                 signalFailure("frame", failure);
             }
+        }
+        static boolean acceptsZlib(JSONObject hello) {
+            org.json.JSONArray frames = hello.optJSONArray("frames");
+            if (frames == null) return false;
+            for (int i = 0; i < frames.length(); i++) {
+                if ("zlib".equals(frames.optString(i))) return true;
+            }
+            return false;
+        }
+        void writePackedFrame(int w, int h, long timestamp) throws Exception {
+            if (zlibFrames && deflater != null) {
+                byte[] packed = SurfaceWire.deflate(deflater, pixels, deflateScratch);
+                if (packed != null && packed.length + 24 < pixels.length + 20) {
+                    SurfaceWire.writeZlibFrame(output, w, h, timestamp, pixels, packed);
+                    return;
+                }
+            }
+            SurfaceWire.writeFrame(output, w, h, timestamp, pixels);
         }
         void startApplication() throws Exception {
             java.util.List<String> arguments = new java.util.ArrayList<>();

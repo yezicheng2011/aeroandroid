@@ -6,7 +6,7 @@
 
 Each authenticated connection creates a `VirtualDisplay` and an RGBA8 `ImageReader`, and launches the target launcher Activity onto that display. Frames are read from the ImageReader row by row, honouring the gralloc row stride, and written out in a fixed order. The whole screen is never captured and then cropped to the app area.
 
-The VirtualDisplay is released when the graphics connection closes. A resize swaps the ImageReader and the display Surface sequentially on the same image Handler; callbacks from the old reader are ignored. The buffer count is fixed at 3, `acquireLatestImage` is used, and the frame rate is limited to 15–30 FPS. The Surface involves a GPU-to-CPU readback, so performance needs to be measured.
+The VirtualDisplay is released when the graphics connection closes. A resize swaps the ImageReader and the display Surface sequentially on the same image Handler; callbacks from the old reader are ignored. The buffer count is fixed at 3, `acquireLatestImage` is used, and the frame rate follows the session cap (15, 30 or 60 FPS; new installs default to 60). When the host hello lists `zlib`, the guest sends a zlib-compressed RGBA frame if that is smaller than the raw frame, and otherwise sends the raw frame. The Surface involves a GPU-to-CPU readback.
 
 Separate displays use the trusted-display, own-display-group, keep-unlocked and own-focus flags; the backend wakes the Guest before launching. Display state, app launch output, the first frame and resize exceptions are written to surface-bridge.log. Exceptions from asynchronous resizes are sent back to the Host and the session is closed, so the window never keeps waiting after the frame-capture thread has exited. The Guest APK's SHA256 is part of the service-reuse condition, so the old service is replaced after an update.
 
@@ -19,12 +19,13 @@ Every packet uses a 1-byte type + a 4-byte big-endian payload length.
 | Type | Direction | Content |
 |---|---|---|
 | 1 | Guest → Host | width u32, height u32, rowBytes u32, timestamp u64, RGBA8 |
+| 2 | Guest → Host | width u32, height u32, rowBytes u32, timestamp u64, rawSize u32, zlib RGBA8 |
 | 3 | Guest → Host | UTF-8 JSON: ready, error, input-warning, clipboard |
 | 16 | Host → Guest | UTF-8 JSON: hello, pointer, scroll, key, text, resize, focus, visibility, clipboard-get, close |
 
-`hello` contains the protocol version, target package name, size, DPI, frame rate and a random authentication token. The host token lives in the local private data directory, and the guest token in a 0700 directory owned by shell. The guest listens only on its loopback, and the host connects through a loopback port allocated by ADB. Tokens are never logged or passed as command-line arguments.
+`hello` contains the protocol version, target package name, size, DPI, frame rate, a random authentication token, and optionally `frames` (`zlib`, `rgba`). The host token lives in the local private data directory, and the guest token in a 0700 directory owned by shell. The guest listens only on its loopback, and the host connects through a loopback port allocated by ADB. Tokens are never logged or passed as command-line arguments.
 
-Control packets are at most 64 KiB; graphics packets are at most 2560×2560×4+20 bytes. The Host checks dimensions, stride and exact length to avoid unbounded allocation driven by an untrusted length. The Host queues only one pending frame, and the IOSurface buffer pool has at most 4 buffers in use.
+Control packets are at most 64 KiB; graphics packets are at most 2560×2560×4+24 bytes. The Host checks dimensions, stride, declared uncompressed size, zlib wrapper and Adler-32 before drawing, to avoid unbounded allocation driven by an untrusted length. The Host queues only one pending frame, and the IOSurface buffer pool has at most 4 buffers in use.
 
 ## macOS
 

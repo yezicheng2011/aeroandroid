@@ -90,12 +90,12 @@ final class SurfaceConnection {
             guard let self else { return }
             let type = header[header.startIndex], count = Int(header.u32(at: 1))
             guard count > 0, count <= SurfaceFrame.maximumPayload,
-                  type == 1 || (type == 3 && count <= 65536) else { self.fail(L10n.t("gfx.bad_frame")); return }
+                  type == 1 || type == 2 || (type == 3 && count <= 65536) else { self.fail(L10n.t("gfx.bad_frame")); return }
             self.readExact(count) { [weak self] payload in
                 guard let self else { return }
                 do {
-                    if type == 1 {
-                        let frame = try SurfaceFrame.decode(payload)
+                    if type == 1 || type == 2 {
+                        let frame = try SurfaceFrame.decode(payload, compressed: type == 2)
                         // Acknowledge consumption on the main queue before reading another frame.
                         // This bounds queued frames to one instead of accumulating latency and RAM.
                         DispatchQueue.main.async { [weak self] in
@@ -244,7 +244,11 @@ final class SurfaceView: MTKView, MTKViewDelegate, NSTextInputClient {
             }
             frame.pixels.withUnsafeBytes { bytes in
                 guard let source = bytes.baseAddress else { return }
-                for y in 0..<frame.height { memcpy(base.advanced(by: y * stride), source.advanced(by: y * frame.rowBytes), frame.rowBytes) }
+                if stride == frame.rowBytes {
+                    memcpy(base, source, frame.rowBytes * frame.height)
+                } else {
+                    for y in 0..<frame.height { memcpy(base.advanced(by: y * stride), source.advanced(by: y * frame.rowBytes), frame.rowBytes) }
+                }
             }
             CVPixelBufferUnlockBaseAddress(buffer, [])
             pixelBuffer = buffer; guestWidth = frame.width; guestHeight = frame.height

@@ -129,7 +129,7 @@ class IntegrationTests(unittest.TestCase):
         result = self.controller.install_app([str(apk)], str(app), str(apps))
         self.assertEqual((result['package'], result['label']), ('com.example.fixture', 'Fixture App'))
         launcher = Path(result['launcher'])
-        self.assertEqual(launcher, apps / 'Fixture App.app')
+        self.assertEqual(launcher.resolve(), (apps / 'Fixture App.app').resolve())
         info = plistlib.loads((launcher / 'Contents/Info.plist').read_bytes())
         self.assertEqual((info['AndroidPackage'], info['CFBundleIconFile']), ('com.example.fixture', 'AppIcon'))
         self.assertNotIn('LSUIElement', info)   # a normal app: it has a Dock icon of its own
@@ -142,7 +142,7 @@ class IntegrationTests(unittest.TestCase):
             self.controller.export_launcher('com.example.fixture', 'Fixture App', str(app), str(apps))   # without replace=True
         # A different app with the same name gets its own Mac app, told apart by its package name.
         other = self.controller.export_launcher('com.example.other', 'Fixture App', str(app), str(apps))['launcher']
-        self.assertEqual(Path(other), apps / 'Fixture App (other).app')
+        self.assertEqual(Path(other).resolve(), (apps / 'Fixture App (other).app').resolve())
         self.assertEqual(self.controller.export_launcher('com.example.other', 'Fixture App', str(app), str(apps), replace=True)['launcher'], other)
         self.assertEqual(plistlib.loads((launcher / 'Contents/Info.plist').read_bytes())['AndroidPackage'], 'com.example.fixture')   # untouched
         with self.assertRaisesRegex(subsystem.SubsystemError, 'different app named'):
@@ -317,7 +317,8 @@ class IntegrationTests(unittest.TestCase):
         self.assertEqual(first['transport'], 'rgba-tcp-v1')
         self.assertEqual(len(first['token']), 64)
         self.assertEqual((self.controller.root / 'surface-token').stat().st_mode & 0o777, 0o600)
-        self.assertEqual(first['fps'], 30)
+        self.assertEqual(first['fps'], 60)
+        self.assertEqual(first['frames'], ['zlib', 'rgba'])
         self.controller.stop()
         self.assertFalse((self.root / 'forward.txt').exists())
         self.assertFalse((self.controller.root / 'graphics.json').exists())
@@ -348,7 +349,7 @@ class IntegrationTests(unittest.TestCase):
             self.assertEqual((self.controller.root / 'surface-token').stat().st_mode & 0o777, 0o600)
             adb.assert_any_call('forward', '--remove', f"tcp:{old['port']}", check=False)
             adb.assert_any_call('forward', 'tcp:0', 'tcp:7900')
-            adb.assert_any_call('install', '-r', str(apk), timeout=120)
+            adb.assert_any_call('install', '-r', str(apk.resolve()), timeout=120)
             self.assertEqual((self.root / 'forward.txt').read_text(),
                              f"{self.controller.serial} tcp:{current['port']} tcp:7900")
         self.controller.stop()
@@ -375,7 +376,7 @@ class IntegrationTests(unittest.TestCase):
         self.controller.boot()
         args = json.loads((self.root / 'emulator-argv.json').read_text())
         self.assertIn('-ramdisk', args)
-        self.assertEqual(args[args.index('-ramdisk')+1], str(image))
+        self.assertEqual(args[args.index('-ramdisk')+1], str(image.resolve()))
         self.assertIn('-SystemAsRoot', args)
         self.controller.stop()
         image.write_bytes(b'corrupted ramdisk')
@@ -501,7 +502,7 @@ class IntegrationTests(unittest.TestCase):
 
     def test_a_process_that_dies_just_after_starting_is_reported(self):
         script = self.root / 'dies-soon'
-        script.write_text('#!/bin/sh\nsleep 0.5\necho "bad option" >&2\nexit 3\n'); script.chmod(0o755)
+        script.write_text('#!/bin/sh\nsleep 0.2\necho "bad option" >&2\nexit 3\n'); script.chmod(0o755)
         with self.assertRaisesRegex(subsystem.SubsystemError, r'Runtime exited \(3\)'):
             self.controller.spawn([str(script)], 'dies.log')
 

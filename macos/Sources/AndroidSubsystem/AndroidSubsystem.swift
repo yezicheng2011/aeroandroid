@@ -634,7 +634,7 @@ struct RuntimeView: View {
     @CompatibleState<Int> private var maximumMemory = 8192
     @CompatibleState<Bool> private var loadedConfiguration = false
     @CompatibleState<Int> private var cores = 4
-    @CompatibleState<Int> private var fps = 30
+    @CompatibleState<Int> private var fps = 60
     @CompatibleState<String> private var gpu = "auto"
     private var memoryChoices: [Int] {
         Array(Set([2048, 3072, 4096, 6144, 8192, 12288, 16384, memory, minimumMemory, maximumMemory])).sorted()
@@ -744,7 +744,7 @@ struct RuntimeView: View {
             minimumMemory = configuration["memory_min_mb"] as? Int ?? 2048
             maximumMemory = configuration["memory_max_mb"] as? Int ?? 8192
             cores = configuration["cores"] as? Int ?? 4
-            fps = min(60, configuration["fps"] as? Int ?? 30)
+            fps = min(60, configuration["fps"] as? Int ?? 60)
             gpu = configuration["gpu"] as? String ?? "auto"
             loadedConfiguration = true
         }

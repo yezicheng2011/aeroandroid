@@ -176,7 +176,7 @@ enum L10n {
         "settings.gpu": "Graphics acceleration",
         "settings.gpu.auto": "Automatic (recommended)",
         "settings.gpu.host": "Always use the Mac GPU",
-        "settings.gpu_hint": "Game graphics are rendered by the Mac's GPU. Automatic uses it on Apple silicon too; forcing it fails to start if the GPU is unavailable. 60 FPS is limited by frame transfer speed.",
+        "settings.gpu_hint": "Game graphics are rendered by the Mac's GPU. Automatic uses it on Apple silicon too; forcing it fails to start if the GPU is unavailable. Frames are compressed before they cross to the Mac; 60 FPS is the selected cap.",
         "pad.title": "Game controller",
         "pad.enable": "Send a controller connected to this Mac to Android apps",
         "pad.connected": "Controller: {0}",
@@ -224,5 +224,6 @@ enum L10n {
         "gfx.timeout_wait": "No Android frame within 20s. Check surface-bridge.log and surface-mac.log.",
         "gfx.header_short": "Incomplete graphics frame header",
         "gfx.frame_size": "Invalid graphics frame size or length",
+        "gfx.frame_zlib": "Invalid compressed graphics frame",
     ]
 }

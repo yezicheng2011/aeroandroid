@@ -21,7 +21,7 @@ For a full install, run `Build.command` first (use `Migrate-to-AOSP.command` if 
 15. Open microG settings and check Self-Check, then rerun `provision-microg.py --verify-only`; check that Magisk / Vector still work after a cold boot. Device registration, push messaging and Google accounts are optional per user needs and are not conditions for passing graphics or the basic install.
 16. After migration, memory stays at the original setting; the new AVD does not contain the old Google Play / Chrome. Old userdata stays in a separate backup location and is not automatically merged into the new system.
 
-Known items that cannot currently be accepted as complete: native audio, cross-VM zero-copy, a separate Dock process identity, camera / microphone, and compatibility with all apps.
+Known items that still need a Mac hardware check: camera and microphone on a real device, SIP provider audio, Intel ARM translation, and compatibility with all apps. Cross-VM zero-copy is not implemented. Each Android app is its own Mac `.app` with its own Dock tile and process.
 
 ## Collecting diagnostics
 
