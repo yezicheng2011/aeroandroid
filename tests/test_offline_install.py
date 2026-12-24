@@ -156,6 +156,27 @@ class MetadataTests(unittest.TestCase):
             self.assertEqual(document.getElementsByTagName('major')[0].firstChild.data, '37')
             self.assertEqual(document.getElementsByTagName('localPackage')[0].getAttribute('path'), 'emulator')
             self.assertEqual(len(document.getElementsByTagName('archives')), 0)
+    def test_pinned_archive_still_registers_after_the_catalog_moves_or_drops_it(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory); metadata = root / 'sdk-macos'; metadata.mkdir()
+            (metadata / 'repository2-3.xml').write_text('''<sdk:sdk-repository
+                xmlns:sdk="http://schemas.android.com/sdk/android/repo/repository2/03"
+                xmlns:generic="http://schemas.android.com/repository/android/generic/02"
+                xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+                <license id="android-sdk-license" type="text">SDK terms</license>
+                <remotePackage path="cmdline-tools;23.0"><type-details xsi:type="generic:genericDetailsType"/>
+                  <revision><major>23</major></revision><display-name>Android SDK Command-line Tools</display-name>
+                  <uses-license ref="android-sdk-license"/><archives><archive><complete><url>commandlinetools.zip</url><checksum>tools-sha</checksum></complete></archive></archives>
+                </remotePackage></sdk:sdk-repository>''')
+            moved = {'archives':[{'package':'cmdline-tools;latest','name':'commandlinetools.zip','sha1':'tools-sha'}]}
+            dropped = {'archives':[{'package':'platform-tools','name':'platform-tools.zip','sha1':'tools-sha',
+                                    'revision':'37.0.1','display_name':'Android SDK Platform-Tools'}]}
+            moved_record = installer.package_records(root, moved)[0][2]
+            dropped_record = installer.package_records(root, dropped)[0][2]
+            self.assertEqual(moved_record.getAttribute('path'), 'cmdline-tools;23.0')
+            self.assertEqual(dropped_record.getAttribute('path'), 'platform-tools')
+            self.assertEqual(dropped_record.getElementsByTagName('major')[0].firstChild.data, '37')
+            self.assertEqual(dropped_record.getElementsByTagName('micro')[0].firstChild.data, '1')
     def test_existing_binaries_allow_metadata_only_repair(self):
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory); lock={'archives':[]}

@@ -43,11 +43,58 @@ def package_destination(sdk, package):
     return sdk / fixed.get(package, package.replace(';', '/'))
 
 
+def archive_matches(package, entry):
+    for complete in package.getElementsByTagName('complete'):
+        urls = complete.getElementsByTagName('url')
+        checksums = complete.getElementsByTagName('checksum')
+        url = ''.join(n.data for n in urls[0].childNodes if n.nodeType == n.TEXT_NODE).strip() if urls else ''
+        checksum = ''.join(n.data for n in checksums[0].childNodes if n.nodeType == n.TEXT_NODE).strip() if checksums else ''
+        if Path(url).name == entry['name'] and checksum == entry['sha1']:
+            return True
+    return False
+
+
+def synthetic_locked_package(document, entry):
+    """Describe a pinned archive that Google's current catalog no longer lists.
+
+    The zip itself is still checked by SHA-256 before extraction. package.xml only
+    needs a local record so sdkmanager and avdmanager can see the installed files.
+    """
+    root = document.documentElement
+    if not root.hasAttribute('xmlns:generic'):
+        root.setAttribute('xmlns:generic', 'http://schemas.android.com/repository/android/generic/02')
+    if not root.hasAttribute('xmlns:xsi'):
+        root.setAttribute('xmlns:xsi', 'http://www.w3.org/2001/XMLSchema-instance')
+    package = document.createElement('remotePackage')
+    package.setAttribute('path', entry['package'])
+    details = document.createElement('type-details')
+    details.setAttribute('xsi:type', 'generic:genericDetailsType')
+    package.appendChild(details)
+    revision = document.createElement('revision')
+    parts = str(entry.get('revision', '1')).split('.')
+    for tag, value in zip(('major', 'minor', 'micro'), parts):
+        node = document.createElement(tag)
+        node.appendChild(document.createTextNode(value))
+        revision.appendChild(node)
+    package.appendChild(revision)
+    display = document.createElement('display-name')
+    display.appendChild(document.createTextNode(entry.get('display_name', entry['package'])))
+    package.appendChild(display)
+    license_ref = document.createElement('uses-license')
+    license_ref.setAttribute('ref', 'android-sdk-license')
+    package.appendChild(license_ref)
+    return package
+
+
 def package_records(cache, lock):
     """Select the exact repository revision whose archive bytes are locked.
 
     A package path can appear more than once (stable and preview). Keeping the
     original DOM also preserves namespace prefixes used inside xsi:type values.
+    Google later moves a pinned archive to a versioned path, or drops it from the
+    current index while the zip URL still serves the same bytes. The lock stays
+    authoritative: match the archive name and SHA-1 anywhere in the catalog, and
+    if the catalog no longer lists it, register the verified archive directly.
     """
     documents = {}
     records = []
@@ -58,17 +105,17 @@ def package_records(cache, lock):
             documents[catalog] = minidom.parse(str(cache / 'sdk-macos' / catalog))
         document = documents[catalog]
         selected = None
+        fallback = None
         for package in document.getElementsByTagName('remotePackage'):
-            if package.getAttribute('path') != entry['package']: continue
-            for complete in package.getElementsByTagName('complete'):
-                urls = complete.getElementsByTagName('url')
-                checksums = complete.getElementsByTagName('checksum')
-                url = ''.join(n.data for n in urls[0].childNodes if n.nodeType == n.TEXT_NODE).strip() if urls else ''
-                checksum = ''.join(n.data for n in checksums[0].childNodes if n.nodeType == n.TEXT_NODE).strip() if checksums else ''
-                if Path(url).name == entry['name'] and checksum == entry['sha1']:
-                    selected = package; break
-            if selected is not None: break
-        if selected is None: raise RuntimeError('Locked SDK package is absent from offline metadata: ' + entry['name'])
+            if not archive_matches(package, entry):
+                continue
+            if package.getAttribute('path') == entry['package']:
+                selected = package
+                break
+            if fallback is None:
+                fallback = package
+        if selected is None:
+            selected = fallback if fallback is not None else synthetic_locked_package(document, entry)
         records.append((entry, document, selected))
     return records
 
