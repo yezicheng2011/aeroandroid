@@ -1,17 +1,19 @@
-> Release notes for 1.2.1. Changes since 1.1.0 are also listed in [CHANGELOG.md](../CHANGELOG.md).
+> Release notes for 1.2.2. Changes since 1.1.0 are also listed in [CHANGELOG.md](../CHANGELOG.md).
 
-## aeroandroid 1.2.1 · macOS package (Apple Silicon + Intel)
+## aeroandroid 1.2.2 · macOS package (Apple Silicon + Intel)
 
-**Download:** `aeroandroid-1.2.1-macOS-universal.pkg` — Apple Silicon and Intel Macs (Intel: 2018 or newer), macOS 14+. Not Windows.
+**Download:** `aeroandroid-1.2.2-macOS-universal.pkg` — Apple Silicon and Intel Macs (Intel: 2018 or newer), macOS 14+. Not Windows.
 
-### Fixed in 1.2.1
-- **Android setup no longer fails at 93% on macOS's built-in Python.** 1.2.0 stopped while unpacking the JDK with `TypeError: extractall() got an unexpected keyword argument 'filter'`, because `/usr/bin/python3` (3.9.6) has no tarfile extraction filters. 1.2.1 unpacks safely on that Python. Files already downloaded are reused; install 1.2.1 over 1.2.0 and open the app again.
+### Fixed in 1.2.2
+- **First launch can install Android again after Google updates its SDK catalog.** The installer used to stop with `Locked SDK package is absent from offline metadata` when a pinned command-line tools, platform-tools, or emulator archive was moved or dropped from the current catalog. The zip is still checked by SHA-256. Command-line tools 23.0 are accepted after `cmdline-tools;latest` moves on.
+- **App windows compress their frames.** Ordinary interface frames are sent as zlib-compressed RGBA when that is smaller. New installs default to a 60 FPS cap. An existing saved FPS value is kept.
+- **Installing an APK from the manager also creates its Mac app** in `~/Applications`. Uninstalling the Android app removes the Mac app this manager created for it.
 
 ### What's new in 1.2
 - **The download is a `.pkg`, not a disk image.** It installs Android Subsystem into `/Applications`. The Android installer is inside the app. There is no separate install script to run.
-- **Android downloads show a progress bar.** The first launch of the app fetches the runtime (about 1.8 GB), checks each file, and installs it. The Android SDK license is shown in the app before the download starts.
-- **The mirror is chosen from your public location.** Mainland China uses the existing China mirrors (Tencent Android SDK mirror, a GitHub proxy, and the Tsinghua and NJU F-Droid mirrors for the optional full edition). Every other country uses the official source. If the location lookup fails, the official source is used. You are not asked to pick a mirror.
-- **Ad-hoc signature only.** No Apple Developer account, no Developer ID, and no notarization. Gatekeeper reports the package as unsafe or from an unidentified developer. Allow it in **System Settings → Privacy & Security**. That warning is expected.
+- **Android downloads show a progress bar.** The first launch of the app fetches the runtime (about 1.8 GB on Apple Silicon, about 1.9 GB on Intel), checks each file, and installs it. The Android SDK license is shown in the app before the download starts.
+- **The mirror is chosen from your public location.** Mainland China uses the existing China mirrors. Every other country uses the official source. If the location lookup fails, the official source is used. You are not asked to pick a mirror.
+- **Ad-hoc signature only.** No Apple Developer account, no Developer ID, and no notarization. The app and package are ad-hoc signed so Apple silicon does not report the download as damaged. Gatekeeper reports the package as unsafe or from an unidentified developer. Allow it in **System Settings → Privacy & Security**. That warning is expected.
 
 ### Install
 1. Install the Xcode Command Line Tools if you have not already: `xcode-select --install`.

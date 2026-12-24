@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.2.2
 
 - First-run Android install no longer stops when Google's current SDK catalog moves or drops a pinned archive. The downloaded zip is still checked by SHA-256. Command-line tools 23.0 are accepted after `cmdline-tools;latest` moves on, and platform-tools or the emulator can be registered from the lock when the catalog no longer lists that exact revision.
 - Compress app and widget frames with zlib when the Mac asks for it. A typical interface frame shrinks by more than an order of magnitude, so the 60 FPS cap is usable for ordinary apps. Frames that do not shrink stay raw RGBA. The Mac checks the zlib wrapper, uncompressed size and Adler-32 before drawing.
